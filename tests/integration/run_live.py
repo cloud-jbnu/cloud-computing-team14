@@ -156,4 +156,7 @@ def main(out_path=None):
 
 
 if __name__ == "__main__":
+    # 한국어 Windows에서 출력을 파일로 넘기면 cp949로 써서 이모지(🔔 등)에서 멈추므로 UTF-8로 고정합니다.
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8")
     sys.exit(main(sys.argv[1] if len(sys.argv) > 1 else None))
