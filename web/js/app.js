@@ -242,6 +242,43 @@
       }).join('')}</ul>`;
   }
 
+  // ── 나를 위한 추천 (recommend.js): 관심 분야·구독 키워드·북마크·내 학교로 고른 글
+  const FORYOU_CARDS = 4;
+  const recoContext = () => Recommend.context({
+    items: state.items, fields: state.interests, keywords: state.subs || [], bookmarks: state.bookmarks, school: state.mySchool, today,
+  });
+
+  function fyCardHTML({ item: it, reasons }) {
+    return `<a class="fy-card" ${linkAttrs(it.url)} style="--cat-color: var(--c-${it.category})">
+      <span class="fy-kind">${CAT[it.category].label} · ${esc(it.subtype)}</span>
+      <span class="fy-title">${esc(it.title)}</span>
+      <span class="fy-why" aria-label="추천 이유">${reasons.slice(0, 2).map((r) => `<span class="why">${esc(r.text)}</span>`).join('')}</span>
+      <span class="fy-src">${esc(it.source)}</span>
+    </a>`;
+  }
+
+  function renderForYou() {
+    const el = $('forYou');
+    el.hidden = state.view !== 'all' || !state.items.length;
+    if (el.hidden) return;
+    const ctx = recoContext();
+    const head = (extra = '') => `<div class="panel-head"><h2 class="section-title" id="forYouTitle">나를 위한 추천</h2>${extra}</div>`;
+    // 맞춤 신호가 하나도 없으면: 관심 분야 칩을 바로 눌러 고르게 함
+    if (!Recommend.hasSignals(ctx)) {
+      el.innerHTML = `${head()}<div class="fy-empty">
+        <p><b>관심 분야를 고르면 맞춤 글을 골라 드려요.</b> 구독 키워드와 북마크한 글도 함께 참고해요.</p>
+        <div class="chips" role="group" aria-label="관심 분야 고르기">${FIELDS.map((f) =>
+          `<button type="button" class="chip" data-quick-field="${f.id}">${f.label}</button>`).join('')}</div>
+      </div>`;
+      return;
+    }
+    const recs = Recommend.recommend(state.items, ctx);
+    el.innerHTML = recs.length
+      ? `${head()}<div class="fy-cards">${recs.slice(0, FORYOU_CARDS).map(fyCardHTML).join('')}</div>`
+      : `${head()}<div class="fy-empty"><p>지금은 맞는 글이 없어요. 관심 분야를 더 골라 보세요.
+          <button type="button" class="auth-link" data-open-school>설정 바꾸기</button></p></div>`;
+  }
+
   // ── 상단 탭 세부 메뉴 (데스크톱: 마우스를 올리면, 키보드: 탭으로 들어가면 열림)
   const menu = { open: null, timer: 0, skipFocus: false };
 
@@ -300,7 +337,7 @@
     $('schoolLine').innerHTML = `${date}${text} <button type="button" class="auth-link" data-open-school>${parts.length ? '바꾸기' : '설정하기'}</button>${msg}`;
   }
 
-  function render() { renderTabs(); renderFilters(); renderList(); renderDash(); renderRail(); renderSchoolLine(); renderMenu(); }
+  function render() { renderTabs(); renderFilters(); renderList(); renderForYou(); renderDash(); renderRail(); renderSchoolLine(); renderMenu(); }
 
   // ── 로그인 · 키워드 구독
   const NOT_CONFIGURED = '로그인이 아직 연결되지 않았어요. 배포한 뒤 js/api.js에 API_BASE, AUTH_BASE, AUTH_CLIENT_ID를 넣어 주세요.';
@@ -338,7 +375,7 @@
     return request
       .then((res) => { state.subs = res.keywords; })
       .catch((err) => { state.authMsg = err.message; state.user = Auth.user(); if (state.subs === null) state.subs = []; })
-      .finally(renderAuth);
+      .finally(() => { renderAuth(); renderForYou(); }); // 구독 키워드도 추천에 쓰임
   }
 
   // 로그인이 끝나면: 디스코드 사용자만 구독 목록을 불러옵니다 (이메일 가입자는 키워드 알림을 받을 수 없음).
@@ -585,7 +622,9 @@
     const field = e.target.closest('[data-field]');
     if (field) { const f = field.dataset.field; state.fields.has(f) ? state.fields.delete(f) : state.fields.add(f); renderFilters(); renderList(); return; }
     const bm = e.target.closest('[data-bm]');
-    if (bm) { state.bookmarks = Bookmarks.toggle(bm.dataset.bm); renderTabs(); renderList(); return; }
+    if (bm) { state.bookmarks = Bookmarks.toggle(bm.dataset.bm); renderTabs(); renderList(); renderForYou(); return; }
+    const quick = e.target.closest('[data-quick-field]');
+    if (quick) { const s = MySchool.get(); applySettings(s.school, s.requestedSchool, [...state.interests, quick.dataset.quickField]); return; }
     if (e.target.closest('[data-open-school]')) { openSchool(); return; }
     const pickSchool = e.target.closest('[data-pick-school]');
     if (pickSchool) {
