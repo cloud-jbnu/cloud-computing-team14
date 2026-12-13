@@ -9,6 +9,7 @@
     jobs: '인턴, 신입 공채, 채용연계형 프로그램',
     tech: 'GitHub 트렌딩, 최신 기술, 개발 이슈',
     saved: '북마크한 글을 모아 봐요. 이 브라우저에만 저장돼요.',
+    foryou: '관심 분야·구독 키워드·북마크·내 학교로 골라 잘 맞는 순서로 보여 줘요. 북마크한 글과 마감이 지난 글은 빠져요.',
   };
   const SUBTYPE_LABEL = { univ: '학교', contest: '종류', jobs: '형태', tech: '구분' };
 
@@ -55,10 +56,10 @@
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const linkAttrs = (url) => (url && url !== '#' ? `href="${esc(url)}" target="_blank" rel="noopener"` : 'href="#" data-nolink');
 
-  // ── 라우팅 (#all, #univ, #contest, #jobs, #tech, #saved)
+  // ── 라우팅 (#all, #univ, #contest, #jobs, #tech, #saved, #foryou)
   function readHash() {
     const h = location.hash.slice(1);
-    const valid = ['all', 'saved', ...CATEGORIES.map((c) => c.id)];
+    const valid = ['all', 'saved', 'foryou', ...CATEGORIES.map((c) => c.id)];
     const next = valid.includes(h) ? h : 'all';
     // 대학 소식 탭에 들어오면 내 학교 칩이 골라진 상태로 시작 (전체 칩을 누르면 모든 학교)
     if (next !== state.view) {
@@ -75,6 +76,12 @@
 
   function filtered() {
     const q = state.q.trim().toLowerCase();
+    // 추천 목록: 추천 순서를 그대로 두고 분야 칩·검색만 적용 (정렬 메뉴는 숨김)
+    if (state.view === 'foryou') {
+      return Recommend.recommend(state.items, recoContext()).map((r) => r.item).filter((it) =>
+        (!state.fields.size || it.fields.some((f) => state.fields.has(f))) &&
+        (!q || `${it.title} ${it.source} ${it.subtype}`.toLowerCase().includes(q)));
+    }
     let list = state.items.filter((it) => {
       if (state.view === 'saved') { if (!state.bookmarks.has(it.id)) return false; }
       // 전체 탭: GitHub 저장소는 오른쪽 "오늘의 GitHub"에 있으니 목록에서는 뺌 (검색하면 나옴)
@@ -143,8 +150,9 @@
     ).join('');
   }
 
-  function itemHTML(it) {
+  function itemHTML(it, reasons) {
     const cat = CAT[it.category];
+    const why = reasons ? `<div class="fy-why item-why" aria-label="추천 이유">${reasons.slice(0, 3).map((r) => `<span class="why">${esc(r.text)}</span>`).join('')}</div>` : '';
     const dl = it.deadline ? daysLeft(it.deadline) : null;
     const dday = dl === null ? '' :
       `<span class="dday ${dl < 0 ? 'closed' : dl <= 7 ? 'soon' : ''}" title="마감 ${esc(it.deadline)}">${ddayText(dl)}</span>`;
@@ -161,7 +169,7 @@
           <time datetime="${it.date}">${relDate(it.date)}</time>
         </div>
         <a class="item-title ${it.repo ? 'mono' : ''}" ${linkAttrs(it.url)}>${esc(it.title)}</a>
-        ${summary}
+        ${why}${summary}
         <div class="tags">${placeText(it) ? `<span class="place">${esc(placeText(it))}</span>` : ''}${it.fields.map((f) => `<span>#${FIELD[f].label}</span>`).join('')}${repo}</div>
       </div>
       <div class="item-side">
@@ -173,7 +181,8 @@
 
   function renderList() {
     const list = filtered();
-    let title = state.view === 'all' ? '전체' : state.view === 'saved' ? '북마크' : CAT[state.view].label;
+    const forYou = state.view === 'foryou';
+    let title = state.view === 'all' ? '전체' : state.view === 'saved' ? '북마크' : forYou ? '나를 위한 추천' : CAT[state.view].label;
     if (state.view === 'all') {
       const mine = state.items.filter((it) => !otherSchool(it));
       const week = upcoming(mine).filter((it) => daysLeft(it.deadline) <= 7).length;
@@ -187,9 +196,12 @@
       : state.venue ? list.filter((it) => !it.venue).length : 0;
     const what = state.region ? '근무지' : '진행 방식';
     $('resultCount').textContent = `${list.length}건${unknown ? ` (${what} 정보가 없는 ${unknown}건 포함)` : ''}`;
-    $('list').innerHTML = list.map(itemHTML).join('');
+    $('sort').parentElement.hidden = forYou; // 추천 목록은 추천 순서로만
+    const reasons = forYou ? new Map(Recommend.recommend(state.items, recoContext()).map((r) => [r.item.id, r.reasons])) : null;
+    $('list').innerHTML = list.map((it) => itemHTML(it, reasons && reasons.get(it.id))).join('');
     $('list').hidden = list.length === 0;
-    $('empty').hidden = list.length !== 0;
+    // 추천 목록인데 맞춤 신호가 없으면 위의 "관심 분야 고르기" 칸이 대신 안내함
+    $('empty').hidden = list.length !== 0 || (forYou && !Recommend.hasSignals(recoContext()));
   }
 
   function renderRail() {
@@ -259,9 +271,10 @@
 
   function renderForYou() {
     const el = $('forYou');
-    el.hidden = state.view !== 'all' || !state.items.length;
-    if (el.hidden) return;
     const ctx = recoContext();
+    // 전체 탭에서는 카드로, 추천 목록(#foryou)에서는 맞춤 신호가 없을 때만 관심 분야 고르기 칸으로 보임
+    el.hidden = !state.items.length || !(state.view === 'all' || (state.view === 'foryou' && !Recommend.hasSignals(ctx)));
+    if (el.hidden) return;
     const head = (extra = '') => `<div class="panel-head"><h2 class="section-title" id="forYouTitle">나를 위한 추천</h2>${extra}</div>`;
     // 맞춤 신호가 하나도 없으면: 관심 분야 칩을 바로 눌러 고르게 함
     if (!Recommend.hasSignals(ctx)) {
@@ -274,7 +287,7 @@
     }
     const recs = Recommend.recommend(state.items, ctx);
     el.innerHTML = recs.length
-      ? `${head()}<div class="fy-cards">${recs.slice(0, FORYOU_CARDS).map(fyCardHTML).join('')}</div>`
+      ? `${head(`<a href="#foryou">추천 ${recs.length}건 모두 보기 →</a>`)}<div class="fy-cards">${recs.slice(0, FORYOU_CARDS).map(fyCardHTML).join('')}</div>`
       : `${head()}<div class="fy-empty"><p>지금은 맞는 글이 없어요. 관심 분야를 더 골라 보세요.
           <button type="button" class="auth-link" data-open-school>설정 바꾸기</button></p></div>`;
   }
