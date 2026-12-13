@@ -314,3 +314,30 @@ def test_handler_rejects_empty_message(monkeypatch):
     res = chat.lambda_handler(event({"message": "  "}), None)
     assert res["statusCode"] == 400
     assert "질문" in json.loads(res["body"])["message"]
+
+
+# ── 글 불러오기: 숨긴 글 빼고 PER_CATEGORY건 채우기 ───────────────
+class PagedItemsTable:
+    """DynamoDB처럼 Limit건씩 읽고, 숨긴 글은 읽은 뒤에 거르며, 남은 글이 있으면 LastEvaluatedKey를 줍니다."""
+    def __init__(self, rows):
+        self.rows, self.calls = rows, 0
+
+    def query(self, KeyConditionExpression, Limit, ExclusiveStartKey=None, **_):
+        self.calls += 1
+        category = KeyConditionExpression.get_expression()["values"][1]
+        rows = [r for r in self.rows if r["category"] == category]
+        start = ExclusiveStartKey["i"] if ExclusiveStartKey else 0
+        page = rows[start:start + Limit]
+        res = {"Items": [r for r in page if not r.get("hidden")]}
+        if start + Limit < len(rows):
+            res["LastEvaluatedKey"] = {"i": start + Limit}
+        return res
+
+
+def test_load_items_skips_hidden_and_fills_up(monkeypatch):
+    monkeypatch.setattr(chat, "PER_CATEGORY", 3)
+    monkeypatch.setattr(chat, "_cache", {"at": 0.0, "items": []})
+    rows = [{"id": f"t{i}", "category": "tech", **({"hidden": True} if i < 2 else {})} for i in range(6)]   # 앞의 2건은 숨김
+    table = PagedItemsTable(rows)
+    items = chat.load_items(table, now=1000.0)
+    assert [it["id"] for it in items] == ["t2", "t3", "t4"]    # 숨긴 글 대신 다음 글로 3건을 채움

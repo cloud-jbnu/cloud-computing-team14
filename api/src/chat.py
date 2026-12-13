@@ -222,21 +222,32 @@ def load_items(table, now=None):
     """카테고리마다 최신 PER_CATEGORY건 중 숨기지 않은 글. CACHE_SECONDS 동안은 메모리에 둔 것을 씁니다.
 
     숨긴 글(hidden)은 크롤러가 쓸모없다고 거른 테크 글이라 모델에 보여 주지 않습니다.
+    DynamoDB는 Limit건을 먼저 읽은 뒤 숨긴 글을 걸러 내므로, 모자라면 이어서 더 읽습니다 (items.latest_in과 같음).
     """
-    from boto3.dynamodb.conditions import Key
+    from boto3.dynamodb.conditions import Attr, Key
 
     now = now if now is not None else time.time()
     if _cache["items"] and now - _cache["at"] < CACHE_SECONDS:
         return _cache["items"]
     items = []
     for category in CATEGORIES:
-        res = table.query(
-            IndexName="category-date-index",
-            KeyConditionExpression=Key("category").eq(category),
-            ScanIndexForward=False,
-            Limit=PER_CATEGORY,
-        )
-        items.extend(it for it in res["Items"] if not it.get("hidden"))
+        got, start = [], None
+        while len(got) < PER_CATEGORY:
+            params = {
+                "IndexName": "category-date-index",
+                "KeyConditionExpression": Key("category").eq(category),
+                "FilterExpression": Attr("hidden").not_exists(),
+                "ScanIndexForward": False,
+                "Limit": PER_CATEGORY,
+            }
+            if start:
+                params["ExclusiveStartKey"] = start
+            res = table.query(**params)
+            got.extend(it for it in res["Items"] if not it.get("hidden"))
+            start = res.get("LastEvaluatedKey")
+            if not start:
+                break
+        items.extend(got[:PER_CATEGORY])
     _cache.update(at=now, items=items)
     return items
 
