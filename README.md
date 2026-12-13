@@ -46,7 +46,7 @@ cp .env.example .env   # 각자 키를 채워 넣기 (절대 커밋하지 않기
 웹 실행:
 
 ```bash
-python -m http.server 8765 --directory web
+python web/serve.py
 ```
 
 → http://localhost:8765

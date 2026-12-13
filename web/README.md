@@ -13,13 +13,17 @@
 ## 실행
 
 ```bash
-python -m http.server 8765 --directory web
+python web/serve.py
 ```
+
+`python -m http.server 8765 --directory web`로 띄워도 되지만, 그러면 브라우저가 `index.html`을 캐시해 고친 화면 대신 예전 화면이 보일 수 있어요. `serve.py`는 캐시하지 말라는 헤더(`Cache-Control: no-store`)를 붙여 줍니다. 예전 화면이 보이면 Ctrl+Shift+R로 강력 새로고침하세요.
+
 → http://localhost:8765
 
 ## 구조
 
 ```
+serve.py        로컬 개발 서버 (캐시 끔)
 index.html      화면 뼈대
 css/style.css   스타일 (기본 밝은 화면, 헤더 버튼으로 어두운 화면 전환)
 js/data.js      카테고리·분야 정의 + 예시 데이터
