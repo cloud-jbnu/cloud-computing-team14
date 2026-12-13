@@ -265,6 +265,11 @@ button, input, select { font: inherit; color: inherit; }
 .school-option[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
 .auth-submit.secondary { background: var(--surface-2); color: var(--ink); }
 .auth-submit.secondary[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
+/* 내 설정 창: 학교 + 관심 분야 */
+.settings-label { margin: 18px 0 8px; font-size: 13px; font-weight: 600; color: var(--muted); }
+.settings-label span { margin-left: 4px; font-size: 12px; font-weight: 400; color: var(--faint); }
+.settings-other { margin-top: 10px; }
+.settings-save { width: 100%; margin-top: 22px; }
 
 /* 챗봇 */
 .chat-fab { position: fixed; right: 24px; bottom: 24px; z-index: 40; display: inline-flex; align-items: center; gap: 8px; border: none; border-radius: 999px; padding: 12px 18px; background: linear-gradient(135deg, var(--accent), var(--accent-2)); color: var(--on-accent); font-size: 14.5px; font-weight: 600; box-shadow: 0 8px 24px rgba(80, 70, 229, 0.35); cursor: pointer; transition: transform .15s, filter .15s; }

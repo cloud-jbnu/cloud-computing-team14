@@ -26,6 +26,7 @@
     subs: null,           // 구독 키워드 목록 (불러오기 전에는 null)
     authMsg: '',          // 로그인·구독 관련 안내/오류 문구
     mySchool: MySchool.get().school, // 내 학교: 학교 이름 | 'other' | ''
+    interests: Interests.get(),      // 관심 분야 id 배열 (나를 위한 추천에 씀)
     schoolMsg: '',        // 내 학교 저장 관련 안내
   };
   const isSchool = (s) => SUBTYPES.univ.includes(s);
@@ -286,15 +287,17 @@
   function openMenu(cat) { clearTimeout(menu.timer); if (menu.open !== cat) { menu.open = cat; renderMenu(); } }
   function closeMenu() { clearTimeout(menu.timer); if (menu.open) { menu.open = null; renderMenu(); } }
 
-  // 피드 제목 위 "내 학교" 한 줄 (전체 탭에서는 오늘 날짜도)
+  // 피드 제목 위 "내 학교 · 관심 분야" 한 줄 (전체 탭에서는 오늘 날짜도)
   function renderSchoolLine() {
     const s = state.mySchool;
-    const text = isSchool(s) ? `<b>내 학교: ${esc(s)}</b> · 대학 소식은 ${esc(s)} 공지만 보여요`
-      : s === 'other' ? '<b>내 학교: 목록에 없음</b> · 전체 탭에서는 학교 공지를 빼고 보여요'
-      : '내 학교를 정하면 우리 학교 공지만 모아 볼 수 있어요';
+    const parts = [];
+    if (isSchool(s)) parts.push(`<b>내 학교: ${esc(s)}</b>`);
+    else if (s === 'other') parts.push('<b>내 학교: 목록에 없음</b>');
+    if (state.interests.length) parts.push(`<b>관심 분야: ${state.interests.map((f) => FIELD[f].label).join('·')}</b>`);
+    const text = parts.length ? parts.join(' · ') : '내 학교와 관심 분야를 정하면 맞춤 글을 모아 볼 수 있어요';
     const msg = state.schoolMsg ? ` <span class="school-msg">${esc(state.schoolMsg)}</span>` : '';
     const date = state.view === 'all' ? `<span class="today">${todayText}</span> · ` : '';
-    $('schoolLine').innerHTML = `${date}${text} <button type="button" class="auth-link" data-open-school>${s ? '바꾸기' : '학교 고르기'}</button>${msg}`;
+    $('schoolLine').innerHTML = `${date}${text} <button type="button" class="auth-link" data-open-school>${parts.length ? '바꾸기' : '설정하기'}</button>${msg}`;
   }
 
   function render() { renderTabs(); renderFilters(); renderList(); renderDash(); renderRail(); renderSchoolLine(); renderMenu(); }
@@ -378,29 +381,51 @@
       .catch(() => { /* 서버에 못 가도 브라우저 설정으로 계속 */ });
   }
 
+  // ── 내 설정 창 (학교 + 관심 분야)
+  // 창 안에서 고른 값은 draft에 두었다가 "저장"을 눌러야 적용합니다.
+  const draft = { school: '', requested: '', fields: new Set() };
+
   function openSchool() {
     const dialog = $('schoolDialog');
     if (dialog.open || $('authDialog').open) return;
     const cur = MySchool.get();
+    Object.assign(draft, { school: cur.school, requested: cur.requestedSchool, fields: new Set(state.interests) });
+    renderSettings();
+    dialog.showModal();
+    const picked = dialog.querySelector('.school-option[aria-pressed="true"]') || dialog.querySelector('.school-option');
+    if (picked) picked.focus();
+  }
+
+  function renderSettings(focus) {
+    const dialog = $('schoolDialog');
+    const saved = MySchool.get();
+    const hasSettings = Boolean(saved.school) || state.interests.length > 0;
+    const schoolBtn = (s, label) =>
+      `<button type="button" class="school-option" data-pick-school="${esc(s)}" aria-pressed="${draft.school === s}">${esc(label)}</button>`;
     dialog.innerHTML = `<div class="auth-head">
-        <h2 id="schoolTitle">어느 학교 학생이세요?</h2>
+        <h2 id="schoolTitle">${hasSettings ? '내 설정' : '어느 학교 학생이세요?'}</h2>
         <button type="button" class="auth-close" data-school-close aria-label="닫기">×</button>
       </div>
-      <p class="school-intro">대학 소식에서 우리 학교 공지만 모아 보여 드려요. 공모전·채용·테크 글은 그대로 다 보여요.</p>
-      <div class="school-options" role="group" aria-label="학교">${SUBTYPES.univ.map((s) =>
-        `<button type="button" class="school-option" data-school="${esc(s)}" aria-pressed="${cur.school === s}">${esc(s)}</button>`).join('')}</div>
-      <div class="auth-or"><span>목록에 없나요?</span></div>
-      <form class="auth-form" data-school-other>
-        <label class="auth-field"><span>다니는 학교 (선택, 추가할 때 참고할게요)</span>
-          <input name="requested" type="text" maxlength="30" placeholder="예: 서울대" autocomplete="organization" value="${esc(cur.requestedSchool)}"></label>
-        <button type="submit" class="auth-submit secondary" aria-pressed="${cur.school === 'other'}">목록에 없는 학교로 설정</button>
-      </form>
-      <p class="auth-switch">${cur.school
-        ? '<button type="button" class="auth-link" data-school="">학교 설정 지우기</button>'
+      <p class="school-intro">학교를 고르면 대학 소식에서 우리 학교 공지만 모아 보여 드리고, 관심 분야를 고르면 맞춤 글을 추천해 드려요.</p>
+      <h3 class="settings-label">학교</h3>
+      <div class="school-options" role="group" aria-label="학교">${SUBTYPES.univ.map((s) => schoolBtn(s, s)).join('')}${schoolBtn('other', '목록에 없음')}</div>
+      ${draft.school === 'other' ? `<label class="auth-field settings-other"><span>다니는 학교 (선택, 추가할 때 참고할게요)</span>
+        <input data-requested type="text" maxlength="30" placeholder="예: 서울대" autocomplete="organization" value="${esc(draft.requested)}"></label>` : ''}
+      <h3 class="settings-label">관심 분야 <span>여러 개 고를 수 있어요</span></h3>
+      <div class="chips" role="group" aria-label="관심 분야">${FIELDS.map((f) =>
+        `<button type="button" class="chip" data-pick-field="${f.id}" aria-pressed="${draft.fields.has(f.id)}">${f.label}</button>`).join('')}</div>
+      <button type="button" class="auth-submit settings-save" data-settings-save>저장</button>
+      <p class="auth-switch">${hasSettings
+        ? '<button type="button" class="auth-link" data-settings-clear>설정 지우기</button>'
         : '<button type="button" class="auth-link" data-school-close>나중에 할게요</button>'}</p>`;
-    dialog.showModal();
-    const picked = dialog.querySelector('[aria-pressed="true"]') || dialog.querySelector('.school-option');
-    if (picked) picked.focus();
+    // 다시 그리면 포커스가 사라지므로 방금 누른 버튼(또는 입력칸)으로 돌려놓음
+    const el = focus && dialog.querySelector(focus);
+    if (el) el.focus();
+  }
+
+  function applySettings(school, requested, fields) {
+    state.interests = Interests.set(fields);
+    applySchool(school, requested); // 화면을 다시 그리고 서버에도 저장
   }
 
   // 고르지 않고 닫아도 다시 묻지 않음
@@ -562,8 +587,26 @@
     const bm = e.target.closest('[data-bm]');
     if (bm) { state.bookmarks = Bookmarks.toggle(bm.dataset.bm); renderTabs(); renderList(); return; }
     if (e.target.closest('[data-open-school]')) { openSchool(); return; }
-    const school = e.target.closest('[data-school]');
-    if (school) { $('schoolDialog').close(); applySchool(school.dataset.school); return; }
+    const pickSchool = e.target.closest('[data-pick-school]');
+    if (pickSchool) {
+      const s = pickSchool.dataset.pickSchool;
+      draft.school = draft.school === s ? '' : s; // 한 번 더 누르면 선택 해제
+      renderSettings(draft.school === 'other' ? '[data-requested]' : `[data-pick-school="${s}"]`);
+      return;
+    }
+    const pickField = e.target.closest('[data-pick-field]');
+    if (pickField) {
+      const f = pickField.dataset.pickField;
+      draft.fields.has(f) ? draft.fields.delete(f) : draft.fields.add(f);
+      renderSettings(`[data-pick-field="${f}"]`);
+      return;
+    }
+    if (e.target.closest('[data-settings-save]')) {
+      $('schoolDialog').close();
+      applySettings(draft.school, draft.school === 'other' ? draft.requested.trim() : '', [...draft.fields]);
+      return;
+    }
+    if (e.target.closest('[data-settings-clear]')) { $('schoolDialog').close(); applySettings('', '', []); return; }
     if (e.target.closest('[data-school-close]')) { $('schoolDialog').close(); return; }
     if (e.target.closest('[data-open-login]')) { openAuth(); return; }
     if (e.target.closest('[data-login-discord]')) {
@@ -594,18 +637,13 @@
   });
   document.addEventListener('submit', (e) => {
     if (e.target.dataset.authForm) { e.preventDefault(); submitAuth(e.target); return; }
-    if ('schoolOther' in e.target.dataset) {
-      e.preventDefault();
-      $('schoolDialog').close();
-      applySchool('other', e.target.requested.value.trim());
-      return;
-    }
     if (e.target.id !== 'subsForm') return;
     e.preventDefault();
     const keyword = $('subsInput').value.trim();
     if (keyword) syncSubs(Api.addSubscription(keyword)).then(() => { const input = $('subsInput'); if (input) input.focus(); });
   });
   $('search').addEventListener('input', (e) => { state.q = e.target.value; renderList(); });
+  $('schoolDialog').addEventListener('input', (e) => { if (e.target.matches('[data-requested]')) draft.requested = e.target.value; });
   $('sort').addEventListener('change', (e) => { state.sort = e.target.value; renderList(); });
   $('resetBtn').addEventListener('click', () => {
     state.fields.clear(); state.subtype = null; state.region = null; state.venue = null; state.q = ''; $('search').value = ''; renderFilters(); renderList();
