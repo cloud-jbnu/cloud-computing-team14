@@ -413,20 +413,30 @@
     if (state.view === 'univ') state.subtype = isSchool(school) ? school : null;
     render();
     if (sync && state.user && Auth.configured) {
-      Api.saveProfile({ school: school || null, requestedSchool: requested || null })
+      Api.saveProfile({ school: school || null, requestedSchool: requested || null, fields: state.interests })
         .catch(() => { state.schoolMsg = '서버에 저장하지 못했어요. 이 브라우저에는 저장됐어요.'; renderSchoolLine(); });
     }
   }
 
-  // 로그인하면 서버 설정과 맞춥니다: 서버에 있으면 서버 값을 쓰고, 없으면 이 브라우저 값을 올립니다.
+  // 로그인하면 서버 설정과 맞춥니다. 학교와 관심 분야를 따로 보고,
+  // 서버에 있으면 서버 값을 쓰고, 없으면 이 브라우저 값을 올립니다.
   function syncSchool() {
     if (!state.user || !Auth.configured) return;
     Api.getProfile()
       .then((p) => {
-        if (p.school) { applySchool(p.school, p.requestedSchool || '', false); return; }
         const local = MySchool.get();
-        if (local.school) Api.saveProfile({ school: local.school, requestedSchool: local.requestedSchool || null }).catch(() => {});
-        else if (!local.asked) openSchool();
+        const serverFields = Array.isArray(p.fields) ? p.fields : [];
+        if (p.school) applySchool(p.school, p.requestedSchool || '', false);
+        if (serverFields.length) { state.interests = Interests.set(serverFields); render(); }
+        const uploadSchool = !p.school && local.school;
+        const uploadFields = !serverFields.length && state.interests.length > 0;
+        if (uploadSchool || uploadFields) {
+          Api.saveProfile({
+            school: p.school || local.school || null,
+            requestedSchool: (p.school ? p.requestedSchool : local.requestedSchool) || null,
+            fields: state.interests,
+          }).catch(() => {});
+        } else if (!p.school && !state.interests.length && !local.asked) openSchool();
       })
       .catch(() => { /* 서버에 못 가도 브라우저 설정으로 계속 */ });
   }
