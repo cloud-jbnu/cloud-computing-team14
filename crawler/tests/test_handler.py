@@ -170,7 +170,7 @@ def test_add_summaries_attaches_results(monkeypatch):
 
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
     monkeypatch.setattr(handler.summarize, "summarize", fake_summarize)
-    assert handler.add_summaries(items, raws) == 1
+    assert handler.add_summaries(items, raws) == (items, 1, 0, 0)
     assert seen["bodies"] == {"a-1": "본문", "a-2": ""}
     assert items[0]["summary"] == ["요약 한 줄"] and items[0]["fields"] == ["ai"]   # 수집기 태그 대신 AI 태그
     assert "summary" not in items[1]
@@ -183,8 +183,52 @@ def test_add_summaries_failure_keeps_items(monkeypatch):
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
     monkeypatch.setattr(handler.summarize, "summarize", boom)
     items, _ = handler.validate([raw("a-1")])
-    assert handler.add_summaries(items, [raw("a-1")]) == 0
-    assert items[0]["id"] == "a-1" and "summary" not in items[0]
+    assert handler.add_summaries(items, [raw("a-1")]) == (items, 0, 0, 0)
+    assert items[0]["id"] == "a-1" and "summary" not in items[0] and "hidden" not in items[0]
+
+
+def test_tech_items_are_filtered_by_judgment(monkeypatch):
+    raws = [raw("t-1", category="tech"), raw("t-2", category="tech"), raw("t-3", category="tech"), raw("c-1")]
+    items, _ = handler.validate(raws)
+
+    def fake_summarize(got_items, bodies):
+        return {"t-1": {"summary": ["쓸모 있음"], "fields": [], "useful": True},
+                "t-2": {"summary": ["잡담"], "fields": [], "useful": False}}    # t-3은 응답에서 빠짐
+
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    monkeypatch.setattr(handler.summarize, "summarize", fake_summarize)
+    keep, summarized, hidden, retry = handler.add_summaries(items, raws)
+    assert (summarized, hidden, retry) == (2, 1, 1)
+    assert [(it["id"], it.get("hidden", False)) for it in keep] == [("t-1", False), ("t-2", True), ("c-1", False)]   # t-3은 다음 실행에
+
+
+def test_tech_items_wait_for_next_run_when_summary_fails(monkeypatch):
+    def boom(items, bodies):
+        raise RuntimeError("Gemini 장애")
+
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    monkeypatch.setattr(handler.summarize, "summarize", boom)
+    raws = [raw("t-1", category="tech"), raw("c-1")]
+    items, _ = handler.validate(raws)
+    keep, _, hidden, retry = handler.add_summaries(items, raws)
+    assert [it["id"] for it in keep] == ["c-1"] and (hidden, retry) == (0, 1)   # 테크가 아닌 글은 요약 없이 저장
+    assert "hidden" not in items[0]
+
+
+def test_tech_items_are_kept_without_key(monkeypatch):
+    """키가 없으면 거르기도 꺼져 테크 글도 그대로 저장합니다."""
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    items, _ = handler.validate([raw("t-1", category="tech")])
+    assert handler.add_summaries(items, []) == (items, 0, 0, 0)
+
+
+def test_hidden_items_are_saved_but_not_announced():
+    items_table, _ = tables()
+    items, _ = handler.validate([raw("t-1", category="tech"), raw("t-2", category="tech")])
+    items[1]["hidden"] = True
+    saved = handler.save(items, items_table)
+    assert items_table.rows["t-2"]["hidden"] is True
+    assert [it["id"] for it in handler.to_announce(saved, set())] == ["t-1"]
 
 
 def test_items_without_key_are_saved_without_summary(monkeypatch):
@@ -194,7 +238,7 @@ def test_items_without_key_are_saved_without_summary(monkeypatch):
     source = FakeSource({"a-1": "본문"})
     raws = [raw("a-1", _module=source)]
     new_items, _ = handler.find_new(raws, items_table, seen_table)
-    assert handler.add_summaries(new_items, raws) == 0
+    assert handler.add_summaries(new_items, raws) == (new_items, 0, 0, 0)
     assert source.asked == []   # 요약하지 않을 글의 본문 페이지는 요청하지 않음
     assert [it["id"] for it in handler.save(new_items, items_table)] == ["a-1"]
     assert "summary" not in items_table.rows["a-1"]

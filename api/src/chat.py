@@ -219,7 +219,10 @@ _cache = {"at": 0.0, "items": []}
 
 
 def load_items(table, now=None):
-    """카테고리마다 최신 PER_CATEGORY건. CACHE_SECONDS 동안은 메모리에 둔 것을 씁니다."""
+    """카테고리마다 최신 PER_CATEGORY건 중 숨기지 않은 글. CACHE_SECONDS 동안은 메모리에 둔 것을 씁니다.
+
+    숨긴 글(hidden)은 크롤러가 쓸모없다고 거른 테크 글이라 모델에 보여 주지 않습니다.
+    """
     from boto3.dynamodb.conditions import Key
 
     now = now if now is not None else time.time()
@@ -233,7 +236,7 @@ def load_items(table, now=None):
             ScanIndexForward=False,
             Limit=PER_CATEGORY,
         )
-        items.extend(res["Items"])
+        items.extend(it for it in res["Items"] if not it.get("hidden"))
     _cache.update(at=now, items=items)
     return items
 
