@@ -292,6 +292,9 @@
           <button type="button" class="auth-link" data-open-school>설정 바꾸기</button></p></div>`;
   }
 
+  // 추천에 쓰는 값(구독 키워드, 북마크, 로그인 상태)이 바뀌었을 때: 위 추천 칸과 목록(#foryou면 추천 목록)을 함께 다시 그림
+  function renderRecommendations() { renderList(); renderForYou(); }
+
   // ── 상단 탭 세부 메뉴 (데스크톱: 마우스를 올리면, 키보드: 탭으로 들어가면 열림)
   const menu = { open: null, timer: 0, skipFocus: false };
 
@@ -388,7 +391,7 @@
     return request
       .then((res) => { state.subs = res.keywords; })
       .catch((err) => { state.authMsg = err.message; state.user = Auth.user(); if (state.subs === null) state.subs = []; })
-      .finally(() => { renderAuth(); renderForYou(); }); // 구독 키워드도 추천에 쓰임
+      .finally(() => { renderAuth(); renderRecommendations(); }); // 구독 키워드도 추천에 쓰임
   }
 
   // 로그인이 끝나면: 디스코드 사용자만 구독 목록을 불러옵니다 (이메일 가입자는 키워드 알림을 받을 수 없음).
@@ -460,8 +463,10 @@
     const dialog = $('schoolDialog');
     const saved = MySchool.get();
     const hasSettings = Boolean(saved.school) || state.interests.length > 0;
+    // 수집을 멈춘 학교(data.js의 PAUSED_SCHOOLS)는 고를 수는 있지만 새 공지가 없다고 알려 줌
+    const paused = (s) => (window.PAUSED_SCHOOLS || []).includes(s) ? '<span class="school-note">새 공지 수집 중단</span>' : '';
     const schoolBtn = (s, label) =>
-      `<button type="button" class="school-option" data-pick-school="${esc(s)}" aria-pressed="${draft.school === s}">${esc(label)}</button>`;
+      `<button type="button" class="school-option" data-pick-school="${esc(s)}" aria-pressed="${draft.school === s}">${esc(label)}${paused(s)}</button>`;
     dialog.innerHTML = `<div class="auth-head">
         <h2 id="schoolTitle">${hasSettings ? '내 설정' : '어느 학교 학생이세요?'}</h2>
         <button type="button" class="auth-close" data-school-close aria-label="닫기">×</button>
@@ -645,7 +650,7 @@
     const field = e.target.closest('[data-field]');
     if (field) { const f = field.dataset.field; state.fields.has(f) ? state.fields.delete(f) : state.fields.add(f); renderFilters(); renderList(); return; }
     const bm = e.target.closest('[data-bm]');
-    if (bm) { state.bookmarks = Bookmarks.toggle(bm.dataset.bm); renderTabs(); renderList(); renderForYou(); return; }
+    if (bm) { state.bookmarks = Bookmarks.toggle(bm.dataset.bm); renderTabs(); renderRecommendations(); return; }
     const quick = e.target.closest('[data-quick-field]');
     if (quick) { const s = MySchool.get(); applySettings(s.school, s.requestedSchool, [...state.interests, quick.dataset.quickField]); return; }
     if (e.target.closest('[data-open-school]')) { openSchool(); return; }
@@ -690,7 +695,7 @@
       return;
     }
     if (e.target.closest('[data-logout]')) {
-      if (!Auth.logout()) { state.user = null; state.subs = null; state.authMsg = ''; renderAuth(); authChanged(); } // 이메일 로그인은 이 자리에서 로그아웃
+      if (!Auth.logout()) { state.user = null; state.subs = null; state.authMsg = ''; renderAuth(); renderRecommendations(); authChanged(); } // 이메일 로그인은 이 자리에서 로그아웃
       return;
     }
     const unsub = e.target.closest('[data-unsub]');
@@ -706,6 +711,12 @@
   });
   $('search').addEventListener('input', (e) => { state.q = e.target.value; renderList(); });
   $('schoolDialog').addEventListener('input', (e) => { if (e.target.matches('[data-requested]')) draft.requested = e.target.value; });
+  // 학교 이름 칸에서 Enter를 누르면 저장 버튼과 같게
+  $('schoolDialog').addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || !e.target.matches('[data-requested]') || e.isComposing) return; // 한글 조합 중 Enter는 무시
+    e.preventDefault();
+    $('schoolDialog').querySelector('[data-settings-save]').click();
+  });
   $('sort').addEventListener('change', (e) => { state.sort = e.target.value; renderList(); });
   $('resetBtn').addEventListener('click', () => {
     state.fields.clear(); state.subtype = null; state.region = null; state.venue = null; state.q = ''; $('search').value = ''; renderFilters(); renderList();
