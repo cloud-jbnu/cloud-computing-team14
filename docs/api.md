@@ -95,17 +95,19 @@ DynamoDB `SUBSCRIPTIONS_TABLE`에 한 줄이 "사용자 한 명 + 키워드 한 
 
 ## /me/profile (로그인 필요)
 
-"내 학교" 설정입니다 (`api/src/user_profile.py`). 이메일·디스코드 로그인 모두 쓸 수 있습니다.
+"내 설정"(학교 + 관심 분야)입니다 (`api/src/user_profile.py`). 이메일·디스코드 로그인 모두 쓸 수 있습니다.
 
 | 요청 | 설명 |
 |---|---|
 | `GET /me/profile` | 내 설정 |
-| `PUT /me/profile` 본문 `{ "school": "전북대", "requestedSchool": null }` | 저장. `school`이 `null`이면 설정을 지움 |
+| `PUT /me/profile` 본문 `{ "school": "전북대", "requestedSchool": null, "fields": ["backend", "ai"] }` | 저장. 학교가 `null`이고 관심 분야도 비어 있으면 설정을 지움 |
 
-둘 다 `{ "school": "전북대" | "other" | null, "requestedSchool": "서울대" | null }`를 돌려줍니다.
+둘 다 `{ "school": "전북대" | "other" | null, "requestedSchool": "서울대" | null, "fields": ["backend", ...] }`를 돌려줍니다.
 
 - `school`: `api/src/schools.py`의 학교 중 하나, 목록에 없으면 `"other"`, 정하지 않았으면 `null`. 그 밖의 값은 `400`.
 - `requestedSchool`: `school`이 `"other"`일 때만 저장하는 학교 이름 (30자까지). 어느 학교 요청이 많은지 보려고 받습니다.
+- `fields`: 관심 분야. 위 Item의 `fields` 값 중 여러 개 (그 밖의 값은 `400`). 웹의 "나를 위한 추천"이 씁니다.
+  **PUT 본문에 `fields`가 없으면 저장된 관심 분야를 그대로 둡니다.**
 - 디스코드 사용자는 디스코드 ID도 같이 저장해, 크롤러가 학교 공지 DM을 내 학교 글로만 보낼 때 씁니다.
 
 웹은 로그인하지 않아도 이 설정을 브라우저에 저장해 쓰고, 로그인하면 서버 값과 맞춥니다 (서버 값이 있으면 서버 값, 없으면 브라우저 값을 올림).

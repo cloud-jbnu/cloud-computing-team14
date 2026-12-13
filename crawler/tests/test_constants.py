@@ -68,6 +68,12 @@ def test_schools_match_everywhere():
     assert re.findall(r'"([^"]+)"', api[1]) == SCHOOLS
 
 
+def test_profile_api_accepts_same_fields():
+    """웹의 관심 분야를 서버(/me/profile)에 저장할 때 같은 목록으로 검사하는지."""
+    api = re.search(r"^FIELDS\s*=\s*\[([^\]]*)\]", read("api/src/user_profile.py"), re.M)
+    assert re.findall(r'"(\w+)"', api[1]) == FIELDS
+
+
 def test_prompt_defines_every_field():
     for field in FIELDS:
         assert f"{field}:" in summarize.SYSTEM_PROMPT, f"프롬프트에 {field} 기준이 없음"
