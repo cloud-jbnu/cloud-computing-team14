@@ -105,6 +105,16 @@ def test_cap_under_limit_changes_nothing_but_order():
     assert [it["id"] for it in kept] == ["a-2", "a-3", "a-1"] and deferred == 0
 
 
+def test_cap_fills_other_categories_before_tech():
+    """판단을 못 받아 매번 다시 잡히는 테크 글이 학교·채용·대회 글을 밀어내지 않게, 테크 글은 남은 칸에 넣습니다."""
+    tech = [raw(f"geeknews-{i}", category="tech", date="2026-11-20") for i in range(40)]   # 최신이지만 테크
+    other = [raw("jumpit-1", category="jobs", date="2026-11-15"), raw("c-1", date="2026-11-10")]
+    items, _ = handler.validate(tech + other)
+    kept, deferred = handler.cap(items)
+    assert [it["id"] for it in kept[:2]] == ["jumpit-1", "c-1"] and deferred == 12
+    assert all(it["category"] == "tech" for it in kept[2:])
+
+
 def test_deferred_items_come_back_as_new_next_run():
     """미룬 글은 저장하지 않으므로 다음 실행에서 다시 새 글로 잡혀야 합니다."""
     items_table, seen_table = tables()

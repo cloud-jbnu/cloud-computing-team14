@@ -3,7 +3,7 @@
   1. collect   각 수집기(sources/*.py)의 fetch()를 돌려 Item 목록을 모읍니다.
   2. find_new  형식 검사 → 중복 제거(dedupe.py)를 거쳐 처음 보는 글만 남깁니다.
      backlog   처음 수집하는 사이트의 밀린 글을 골라 둡니다. 저장은 하되 6·7번에서 뺍니다 (backlog.py).
-  3. cap      새 글이 너무 많으면 최신 글부터 일부만 처리하고 나머지는 다음 실행으로 미룹니다.
+  3. cap      새 글이 너무 많으면 일부만 처리하고 나머지는 다음 실행으로 미룹니다 (테크가 아닌 글 먼저).
   4. summarize 새 글의 본문을 가져와 AI로 요약합니다 (summarize.py).
                테크 글은 AI가 쓸모없다고 하면 hidden을 붙여 웹·게시·알림에서 빼고,
                판단을 받지 못하면 저장하지 않고 다음 실행에서 다시 판단합니다.
@@ -156,10 +156,15 @@ def cap(items, limit=None):
     """한 번에 처리할 새 글 수를 제한합니다. (이번에 처리할 글, 다음으로 미룬 개수)
 
     처음 배포했을 때처럼 새 글이 한꺼번에 많이 들어오면 본문 요청과 요약 호출이 몰리므로
-    최신 글부터 limit건만 처리합니다. 미룬 글은 저장하지 않으므로 다음 실행에서 다시 새 글로 잡힙니다.
+    limit건만 처리합니다. 미룬 글은 저장하지 않으므로 다음 실행에서 다시 새 글로 잡힙니다.
+
+    테크가 아닌 글을 최신 글부터 먼저 채우고, AI 판단을 받는 테크 글(summarize.JUDGED_CATEGORIES)은 남은 칸에 넣습니다.
+    Gemini가 멈추면 판단을 못 받은 테크 글이 저장되지 않고 매번 새 글로 다시 잡히는데(summarize.judge),
+    날짜도 최신이라 그대로 두면 학교·채용·대회 글을 계속 밀어내기 때문입니다.
     """
     limit = MAX_NEW_PER_RUN if limit is None else limit
     ordered = sorted(items, key=lambda it: it["date"], reverse=True)  # 날짜가 같으면 수집한 순서 유지
+    ordered.sort(key=lambda it: it["category"] in summarize.JUDGED_CATEGORIES)   # 안정 정렬: 각 묶음 안의 최신순 유지
     return ordered[:limit], max(0, len(ordered) - limit)
 
 
