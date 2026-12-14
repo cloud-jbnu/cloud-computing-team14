@@ -4,7 +4,7 @@
               템플릿의 키·인덱스와 코드가 안 맞으면 여기서 드러납니다.
   - 환경변수  템플릿의 Environment를 읽어 Lambda가 받는 것과 같은 이름으로 넣습니다.
   - 디스코드  FakeDiscord가 REST API를 흉내 내고, 받은 메시지를 기록하며 디스코드 한도를 검사합니다.
-  - Gemini    FakeDiscord.post()가 요약 요청에 정해진 요약을 돌려줍니다.
+  - Gemini    FakeDiscord.post()가 요약 요청에 정해진 요약을 돌려줍니다. 제목에 "잡담"이 있는 글은 쓸모없다고 판단합니다.
   - 요청      web_event()는 API Gateway가 로그인 검사를 끝낸 뒤 넘겨 주는 모양,
               discord_event()는 디스코드가 서명해서 보내는 모양을 만듭니다.
 """
@@ -159,6 +159,7 @@ class FakeDiscord:
         self.channel_messages = []              # [(채널 이름, 메시지)]
         self.dms = []                           # [(사용자 ID, 메시지)]
         self.gemini_calls = []                  # 요약 요청에 담긴 글 묶음
+        self.gemini_failures = 0                # 0보다 크면 그만큼 요약 요청에 503(과부하)으로 답함
         self.violations = []                    # 디스코드라면 거부했을 메시지
 
     # 크롤러가 쓰는 두 가지 호출 모양
@@ -185,7 +186,11 @@ class FakeDiscord:
             raise AssertionError(f"예상하지 못한 주소: {url}")
         entries = __import__("json").loads(json["contents"][0]["parts"][0]["text"])
         self.gemini_calls.append(entries)
-        rows = [{"id": e["id"], "summary": ["12월 5일까지 온라인으로 접수함", "대학생이면 누구나 참여할 수 있음"], "fields": ["ai"]} for e in entries]
+        if self.gemini_failures > 0:
+            self.gemini_failures -= 1
+            return _Response(503, {"error": {"code": 503, "status": "UNAVAILABLE"}})
+        rows = [{"id": e["id"], "summary": ["12월 5일까지 온라인으로 접수함", "대학생이면 누구나 참여할 수 있음"], "fields": ["ai"],
+                 "useful": "잡담" not in e["title"]} for e in entries]
         text = __import__("json").dumps(rows, ensure_ascii=False)
         return _Response(200, {"candidates": [{"content": {"parts": [{"text": text}]}}]})
 

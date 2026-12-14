@@ -148,6 +148,45 @@ def test_whole_pipeline(stack, monkeypatch):
     assert sorted(jbnu.body_requests) == ["jbnu-1", "jbnu-2", "jbnu-3"]
 
 
+def test_useless_tech_posts_are_hidden(stack, monkeypatch):
+    """AI가 쓸모없다고 판단한 테크 글은 저장만 하고 웹 목록·채널 게시에서 빠진다."""
+    handler, discord = stack.lambdas["handler"], stack.discord
+    geeknews = Site(item("geeknews-1", "tech", "최신기술", "TensorFlow 2.22 출시"))
+    monkeypatch.setattr(handler, "SOURCES", [geeknews])
+    stack.crawl()                                                          # 첫 실행: 밀린 글이라 알리지 않음
+    geeknews.posts += [item("geeknews-2", "tech", "최신기술", "Postgres 컬럼형 읽기 복제본 공개"),
+                       item("geeknews-3", "tech", "최신기술", "Ask GN: 주말에 뭐 하세요? 잡담")]
+
+    stats = stack.crawl()
+    assert (stats["new"], stats["saved"], stats["hidden"], stats["quiet"]) == (2, 2, 1, 0)
+    assert len(stack.scan("ItemsTable")) == 3                             # 숨긴 글도 저장은 함 (다시 판단하지 않게)
+    assert {it["id"] for it in stack.web("GET", "/items")[1]["items"]} == {"geeknews-1", "geeknews-2"}
+    assert [it["id"] for it in stack.web("GET", "/items", query={"category": "tech"})[1]["items"]] == ["geeknews-2", "geeknews-1"]
+    assert [[e["url"] for e in m["embeds"]] for _, m in discord.channel_messages] == [["https://example.com/geeknews-2"]]
+
+    # 숨긴 글 때문에 한 번 읽은 양이 모자라면 이어서 더 읽어 LIMIT건을 채운다
+    monkeypatch.setattr(stack.lambdas["items"], "LIMIT", 1)
+    for _ in range(3):
+        assert len(stack.web("GET", "/items", query={"category": "tech"})[1]["items"]) == 1
+    monkeypatch.setattr(stack.lambdas["items"], "LIMIT", 2)
+    assert len(stack.web("GET", "/items", query={"category": "tech"})[1]["items"]) == 2
+
+    calls = len(discord.gemini_calls)
+    assert stack.crawl()["new"] == 0 and len(discord.gemini_calls) == calls   # 숨긴 글을 다시 요약·판단하지 않음
+
+    # Gemini가 과부하(503)면 판단을 못 받은 글은 저장하지 않고, 다음 실행에서 다시 판단해 올린다
+    monkeypatch.setattr(handler.summarize, "RETRIES", 0)
+    geeknews.posts.append(item("geeknews-4", "tech", "최신기술", "Chrome, PWA 설치 태그 지원"))
+    discord.gemini_failures = 1
+    stats = stack.crawl()
+    assert (stats["new"], stats["saved"], stats["retry"]) == (1, 0, 1)
+    assert "geeknews-4" not in {it["id"] for it in stack.web("GET", "/items")[1]["items"]}
+    stats = stack.crawl()
+    assert (stats["new"], stats["saved"], stats["hidden"], stats["retry"]) == (1, 1, 0, 0)
+    assert "geeknews-4" in {it["id"] for it in stack.web("GET", "/items")[1]["items"]}
+    assert discord.channel_messages[-1][1]["embeds"][0]["url"] == "https://example.com/geeknews-4"
+
+
 def test_without_tokens_only_saves(monkeypatch):
     """토큰·키 없이 배포하면(파라미터 기본값) 수집·저장·목록 API만 동작하고 나머지는 조용히 꺼진다."""
     off = {"DiscordBotToken": "", "DiscordGuildId": "", "GeminiApiKey": "", "DiscordPublicKey": ""}

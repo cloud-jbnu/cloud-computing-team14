@@ -5,13 +5,14 @@
 
 전체 목록도 카테고리마다 최신 LIMIT건씩 가져와 합칩니다. 전체에서 최신 LIMIT건만 자르면
 글이 많이 올라오는 카테고리(테크 트렌드)에 밀려, 마감이 몇 주 남은 채용·대회 글도 며칠 만에 목록에서 사라집니다.
+크롤러가 숨긴 글(hidden, AI가 쓸모없다고 판단한 테크 글)은 돌려주지 않습니다.
 """
 import json
 import os
 from decimal import Decimal
 
 import boto3
-from boto3.dynamodb.conditions import Key
+from boto3.dynamodb.conditions import Attr, Key
 
 TABLE = boto3.resource("dynamodb").Table(os.environ["ITEMS_TABLE"])
 CATEGORIES = ("univ", "contest", "jobs", "tech")
@@ -33,14 +34,27 @@ def _response(status, body):
 
 
 def latest_in(category):
-    """한 카테고리의 최신 LIMIT건."""
-    res = TABLE.query(
-        IndexName="category-date-index",
-        KeyConditionExpression=Key("category").eq(category),
-        ScanIndexForward=False,  # 최신순
-        Limit=LIMIT,
-    )
-    return res["Items"]
+    """한 카테고리에서 숨기지 않은 최신 LIMIT건.
+
+    DynamoDB는 LIMIT건을 먼저 읽은 뒤 숨긴 글을 걸러 내므로, 걸러져서 모자라면 이어서 더 읽습니다.
+    """
+    items, start = [], None
+    while len(items) < LIMIT:
+        params = {
+            "IndexName": "category-date-index",
+            "KeyConditionExpression": Key("category").eq(category),
+            "FilterExpression": Attr("hidden").not_exists(),
+            "ScanIndexForward": False,  # 최신순
+            "Limit": LIMIT,
+        }
+        if start:
+            params["ExclusiveStartKey"] = start
+        res = TABLE.query(**params)
+        items.extend(res["Items"])
+        start = res.get("LastEvaluatedKey")
+        if not start:
+            break
+    return items[:LIMIT]
 
 
 def list_items(category=None):

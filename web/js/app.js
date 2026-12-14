@@ -9,6 +9,7 @@
     jobs: '인턴, 신입 공채, 채용연계형 프로그램',
     tech: 'GitHub 트렌딩, 최신 기술, 개발 이슈',
     saved: '북마크한 글을 모아 봐요. 이 브라우저에만 저장돼요.',
+    foryou: '관심 분야·구독 키워드·북마크·내 학교로 골라 잘 맞는 순서로 보여 줘요. 북마크한 글과 마감이 지난 글은 빠져요.',
   };
   const SUBTYPE_LABEL = { univ: '학교', contest: '종류', jobs: '형태', tech: '구분' };
 
@@ -26,6 +27,7 @@
     subs: null,           // 구독 키워드 목록 (불러오기 전에는 null)
     authMsg: '',          // 로그인·구독 관련 안내/오류 문구
     mySchool: MySchool.get().school, // 내 학교: 학교 이름 | 'other' | ''
+    interests: Interests.get(),      // 관심 분야 id 배열 (나를 위한 추천에 씀)
     schoolMsg: '',        // 내 학교 저장 관련 안내
   };
   const isSchool = (s) => SUBTYPES.univ.includes(s);
@@ -54,10 +56,10 @@
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const linkAttrs = (url) => (url && url !== '#' ? `href="${esc(url)}" target="_blank" rel="noopener"` : 'href="#" data-nolink');
 
-  // ── 라우팅 (#all, #univ, #contest, #jobs, #tech, #saved)
+  // ── 라우팅 (#all, #univ, #contest, #jobs, #tech, #saved, #foryou)
   function readHash() {
     const h = location.hash.slice(1);
-    const valid = ['all', 'saved', ...CATEGORIES.map((c) => c.id)];
+    const valid = ['all', 'saved', 'foryou', ...CATEGORIES.map((c) => c.id)];
     const next = valid.includes(h) ? h : 'all';
     // 대학 소식 탭에 들어오면 내 학교 칩이 골라진 상태로 시작 (전체 칩을 누르면 모든 학교)
     if (next !== state.view) {
@@ -74,6 +76,12 @@
 
   function filtered() {
     const q = state.q.trim().toLowerCase();
+    // 추천 목록: 추천 순서를 그대로 두고 분야 칩·검색만 적용 (정렬 메뉴는 숨김)
+    if (state.view === 'foryou') {
+      return Recommend.recommend(state.items, recoContext()).map((r) => r.item).filter((it) =>
+        (!state.fields.size || it.fields.some((f) => state.fields.has(f))) &&
+        (!q || `${it.title} ${it.source} ${it.subtype}`.toLowerCase().includes(q)));
+    }
     let list = state.items.filter((it) => {
       if (state.view === 'saved') { if (!state.bookmarks.has(it.id)) return false; }
       // 전체 탭: GitHub 저장소는 오른쪽 "오늘의 GitHub"에 있으니 목록에서는 뺌 (검색하면 나옴)
@@ -142,8 +150,9 @@
     ).join('');
   }
 
-  function itemHTML(it) {
+  function itemHTML(it, reasons) {
     const cat = CAT[it.category];
+    const why = reasons ? `<div class="fy-why item-why" aria-label="추천 이유">${reasons.slice(0, 3).map((r) => `<span class="why">${esc(r.text)}</span>`).join('')}</div>` : '';
     const dl = it.deadline ? daysLeft(it.deadline) : null;
     const dday = dl === null ? '' :
       `<span class="dday ${dl < 0 ? 'closed' : dl <= 7 ? 'soon' : ''}" title="마감 ${esc(it.deadline)}">${ddayText(dl)}</span>`;
@@ -160,7 +169,7 @@
           <time datetime="${it.date}">${relDate(it.date)}</time>
         </div>
         <a class="item-title ${it.repo ? 'mono' : ''}" ${linkAttrs(it.url)}>${esc(it.title)}</a>
-        ${summary}
+        ${why}${summary}
         <div class="tags">${placeText(it) ? `<span class="place">${esc(placeText(it))}</span>` : ''}${it.fields.map((f) => `<span>#${FIELD[f].label}</span>`).join('')}${repo}</div>
       </div>
       <div class="item-side">
@@ -172,7 +181,8 @@
 
   function renderList() {
     const list = filtered();
-    let title = state.view === 'all' ? '전체' : state.view === 'saved' ? '북마크' : CAT[state.view].label;
+    const forYou = state.view === 'foryou';
+    let title = state.view === 'all' ? '전체' : state.view === 'saved' ? '북마크' : forYou ? '나를 위한 추천' : CAT[state.view].label;
     if (state.view === 'all') {
       const mine = state.items.filter((it) => !otherSchool(it));
       const week = upcoming(mine).filter((it) => daysLeft(it.deadline) <= 7).length;
@@ -186,9 +196,12 @@
       : state.venue ? list.filter((it) => !it.venue).length : 0;
     const what = state.region ? '근무지' : '진행 방식';
     $('resultCount').textContent = `${list.length}건${unknown ? ` (${what} 정보가 없는 ${unknown}건 포함)` : ''}`;
-    $('list').innerHTML = list.map(itemHTML).join('');
+    $('sort').parentElement.hidden = forYou; // 추천 목록은 추천 순서로만
+    const reasons = forYou ? new Map(Recommend.recommend(state.items, recoContext()).map((r) => [r.item.id, r.reasons])) : null;
+    $('list').innerHTML = list.map((it) => itemHTML(it, reasons && reasons.get(it.id))).join('');
     $('list').hidden = list.length === 0;
-    $('empty').hidden = list.length !== 0;
+    // 추천 목록인데 맞춤 신호가 없으면 위의 "관심 분야 고르기" 칸이 대신 안내함
+    $('empty').hidden = list.length !== 0 || (forYou && !Recommend.hasSignals(recoContext()));
   }
 
   function renderRail() {
@@ -241,6 +254,47 @@
       }).join('')}</ul>`;
   }
 
+  // ── 나를 위한 추천 (recommend.js): 관심 분야·구독 키워드·북마크·내 학교로 고른 글
+  const FORYOU_CARDS = 4;
+  const recoContext = () => Recommend.context({
+    items: state.items, fields: state.interests, keywords: state.subs || [], bookmarks: state.bookmarks, school: state.mySchool, today,
+  });
+
+  function fyCardHTML({ item: it, reasons }) {
+    return `<a class="fy-card" ${linkAttrs(it.url)} style="--cat-color: var(--c-${it.category})">
+      <span class="fy-kind">${CAT[it.category].label} · ${esc(it.subtype)}</span>
+      <span class="fy-title">${esc(it.title)}</span>
+      <span class="fy-why" aria-label="추천 이유">${reasons.slice(0, 2).map((r) => `<span class="why">${esc(r.text)}</span>`).join('')}</span>
+      <span class="fy-src">${esc(it.source)}</span>
+    </a>`;
+  }
+
+  function renderForYou() {
+    const el = $('forYou');
+    const ctx = recoContext();
+    // 전체 탭에서는 카드로, 추천 목록(#foryou)에서는 맞춤 신호가 없을 때만 관심 분야 고르기 칸으로 보임
+    el.hidden = !state.items.length || !(state.view === 'all' || (state.view === 'foryou' && !Recommend.hasSignals(ctx)));
+    if (el.hidden) return;
+    const head = (extra = '') => `<div class="panel-head"><h2 class="section-title" id="forYouTitle">나를 위한 추천</h2>${extra}</div>`;
+    // 맞춤 신호가 하나도 없으면: 관심 분야 칩을 바로 눌러 고르게 함
+    if (!Recommend.hasSignals(ctx)) {
+      el.innerHTML = `${head()}<div class="fy-empty">
+        <p><b>관심 분야를 고르면 맞춤 글을 골라 드려요.</b> 구독 키워드와 북마크한 글도 함께 참고해요.</p>
+        <div class="chips" role="group" aria-label="관심 분야 고르기">${FIELDS.map((f) =>
+          `<button type="button" class="chip" data-quick-field="${f.id}">${f.label}</button>`).join('')}</div>
+      </div>`;
+      return;
+    }
+    const recs = Recommend.recommend(state.items, ctx);
+    el.innerHTML = recs.length
+      ? `${head(`<a href="#foryou">추천 ${recs.length}건 모두 보기 →</a>`)}<div class="fy-cards">${recs.slice(0, FORYOU_CARDS).map(fyCardHTML).join('')}</div>`
+      : `${head()}<div class="fy-empty"><p>지금은 맞는 글이 없어요. 관심 분야를 더 골라 보세요.
+          <button type="button" class="auth-link" data-open-school>설정 바꾸기</button></p></div>`;
+  }
+
+  // 추천에 쓰는 값(구독 키워드, 북마크, 로그인 상태)이 바뀌었을 때: 위 추천 칸과 목록(#foryou면 추천 목록)을 함께 다시 그림
+  function renderRecommendations() { renderList(); renderForYou(); }
+
   // ── 상단 탭 세부 메뉴 (데스크톱: 마우스를 올리면, 키보드: 탭으로 들어가면 열림)
   const menu = { open: null, timer: 0, skipFocus: false };
 
@@ -286,18 +340,20 @@
   function openMenu(cat) { clearTimeout(menu.timer); if (menu.open !== cat) { menu.open = cat; renderMenu(); } }
   function closeMenu() { clearTimeout(menu.timer); if (menu.open) { menu.open = null; renderMenu(); } }
 
-  // 피드 제목 위 "내 학교" 한 줄 (전체 탭에서는 오늘 날짜도)
+  // 피드 제목 위 "내 학교 · 관심 분야" 한 줄 (전체 탭에서는 오늘 날짜도)
   function renderSchoolLine() {
     const s = state.mySchool;
-    const text = isSchool(s) ? `<b>내 학교: ${esc(s)}</b> · 대학 소식은 ${esc(s)} 공지만 보여요`
-      : s === 'other' ? '<b>내 학교: 목록에 없음</b> · 전체 탭에서는 학교 공지를 빼고 보여요'
-      : '내 학교를 정하면 우리 학교 공지만 모아 볼 수 있어요';
+    const parts = [];
+    if (isSchool(s)) parts.push(`<b>내 학교: ${esc(s)}</b>`);
+    else if (s === 'other') parts.push('<b>내 학교: 목록에 없음</b>');
+    if (state.interests.length) parts.push(`<b>관심 분야: ${state.interests.map((f) => FIELD[f].label).join('·')}</b>`);
+    const text = parts.length ? parts.join(' · ') : '내 학교와 관심 분야를 정하면 맞춤 글을 모아 볼 수 있어요';
     const msg = state.schoolMsg ? ` <span class="school-msg">${esc(state.schoolMsg)}</span>` : '';
     const date = state.view === 'all' ? `<span class="today">${todayText}</span> · ` : '';
-    $('schoolLine').innerHTML = `${date}${text} <button type="button" class="auth-link" data-open-school>${s ? '바꾸기' : '학교 고르기'}</button>${msg}`;
+    $('schoolLine').innerHTML = `${date}${text} <button type="button" class="auth-link" data-open-school>${parts.length ? '바꾸기' : '설정하기'}</button>${msg}`;
   }
 
-  function render() { renderTabs(); renderFilters(); renderList(); renderDash(); renderRail(); renderSchoolLine(); renderMenu(); }
+  function render() { renderTabs(); renderFilters(); renderList(); renderForYou(); renderDash(); renderRail(); renderSchoolLine(); renderMenu(); }
 
   // ── 로그인 · 키워드 구독
   const NOT_CONFIGURED = '로그인이 아직 연결되지 않았어요. 배포한 뒤 js/api.js에 API_BASE, AUTH_BASE, AUTH_CLIENT_ID를 넣어 주세요.';
@@ -335,7 +391,7 @@
     return request
       .then((res) => { state.subs = res.keywords; })
       .catch((err) => { state.authMsg = err.message; state.user = Auth.user(); if (state.subs === null) state.subs = []; })
-      .finally(renderAuth);
+      .finally(() => { renderAuth(); renderRecommendations(); }); // 구독 키워드도 추천에 쓰임
   }
 
   // 로그인이 끝나면: 디스코드 사용자만 구독 목록을 불러옵니다 (이메일 가입자는 키워드 알림을 받을 수 없음).
@@ -360,47 +416,81 @@
     if (state.view === 'univ') state.subtype = isSchool(school) ? school : null;
     render();
     if (sync && state.user && Auth.configured) {
-      Api.saveProfile({ school: school || null, requestedSchool: requested || null })
+      Api.saveProfile({ school: school || null, requestedSchool: requested || null, fields: state.interests })
         .catch(() => { state.schoolMsg = '서버에 저장하지 못했어요. 이 브라우저에는 저장됐어요.'; renderSchoolLine(); });
     }
   }
 
-  // 로그인하면 서버 설정과 맞춥니다: 서버에 있으면 서버 값을 쓰고, 없으면 이 브라우저 값을 올립니다.
+  // 로그인하면 서버 설정과 맞춥니다. 학교와 관심 분야를 따로 보고,
+  // 서버에 있으면 서버 값을 쓰고, 없으면 이 브라우저 값을 올립니다.
   function syncSchool() {
     if (!state.user || !Auth.configured) return;
     Api.getProfile()
       .then((p) => {
-        if (p.school) { applySchool(p.school, p.requestedSchool || '', false); return; }
         const local = MySchool.get();
-        if (local.school) Api.saveProfile({ school: local.school, requestedSchool: local.requestedSchool || null }).catch(() => {});
-        else if (!local.asked) openSchool();
+        const serverFields = Array.isArray(p.fields) ? p.fields : [];
+        if (p.school) applySchool(p.school, p.requestedSchool || '', false);
+        if (serverFields.length) { state.interests = Interests.set(serverFields); render(); }
+        const uploadSchool = !p.school && local.school;
+        const uploadFields = !serverFields.length && state.interests.length > 0;
+        if (uploadSchool || uploadFields) {
+          Api.saveProfile({
+            school: p.school || local.school || null,
+            requestedSchool: (p.school ? p.requestedSchool : local.requestedSchool) || null,
+            fields: state.interests,
+          }).catch(() => {});
+        } else if (!p.school && !state.interests.length && !local.asked) openSchool();
       })
       .catch(() => { /* 서버에 못 가도 브라우저 설정으로 계속 */ });
   }
+
+  // ── 내 설정 창 (학교 + 관심 분야)
+  // 창 안에서 고른 값은 draft에 두었다가 "저장"을 눌러야 적용합니다.
+  const draft = { school: '', requested: '', fields: new Set() };
 
   function openSchool() {
     const dialog = $('schoolDialog');
     if (dialog.open || $('authDialog').open) return;
     const cur = MySchool.get();
+    Object.assign(draft, { school: cur.school, requested: cur.requestedSchool, fields: new Set(state.interests) });
+    renderSettings();
+    dialog.showModal();
+    const picked = dialog.querySelector('.school-option[aria-pressed="true"]') || dialog.querySelector('.school-option');
+    if (picked) picked.focus();
+  }
+
+  function renderSettings(focus) {
+    const dialog = $('schoolDialog');
+    const saved = MySchool.get();
+    const hasSettings = Boolean(saved.school) || state.interests.length > 0;
+    // 수집을 멈춘 학교(data.js의 PAUSED_SCHOOLS)는 고를 수는 있지만 새 공지가 없다고 알려 줌
+    const paused = (s) => (window.PAUSED_SCHOOLS || []).includes(s) ? '<span class="school-note">새 공지 수집 중단</span>' : '';
+    const schoolBtn = (s, label) =>
+      `<button type="button" class="school-option" data-pick-school="${esc(s)}" aria-pressed="${draft.school === s}">${esc(label)}${paused(s)}</button>`;
     dialog.innerHTML = `<div class="auth-head">
-        <h2 id="schoolTitle">어느 학교 학생이세요?</h2>
+        <h2 id="schoolTitle">${hasSettings ? '내 설정' : '어느 학교 학생이세요?'}</h2>
         <button type="button" class="auth-close" data-school-close aria-label="닫기">×</button>
       </div>
-      <p class="school-intro">대학 소식에서 우리 학교 공지만 모아 보여 드려요. 공모전·채용·테크 글은 그대로 다 보여요.</p>
-      <div class="school-options" role="group" aria-label="학교">${SUBTYPES.univ.map((s) =>
-        `<button type="button" class="school-option" data-school="${esc(s)}" aria-pressed="${cur.school === s}">${esc(s)}</button>`).join('')}</div>
-      <div class="auth-or"><span>목록에 없나요?</span></div>
-      <form class="auth-form" data-school-other>
-        <label class="auth-field"><span>다니는 학교 (선택, 추가할 때 참고할게요)</span>
-          <input name="requested" type="text" maxlength="30" placeholder="예: 서울대" autocomplete="organization" value="${esc(cur.requestedSchool)}"></label>
-        <button type="submit" class="auth-submit secondary" aria-pressed="${cur.school === 'other'}">목록에 없는 학교로 설정</button>
-      </form>
-      <p class="auth-switch">${cur.school
-        ? '<button type="button" class="auth-link" data-school="">학교 설정 지우기</button>'
+      <p class="school-intro">학교를 고르면 대학 소식에서 우리 학교 공지만 모아 보여 드리고, 관심 분야를 고르면 맞춤 글을 추천해 드려요.</p>
+      <h3 class="settings-label">학교</h3>
+      <div class="school-options" role="group" aria-label="학교">${SUBTYPES.univ.map((s) => schoolBtn(s, s)).join('')}${schoolBtn('other', '목록에 없음')}</div>
+      ${draft.school === 'other' ? `<label class="auth-field settings-other"><span>다니는 학교 (선택, 추가할 때 참고할게요)</span>
+        <input data-requested type="text" maxlength="30" placeholder="예: 서울대" autocomplete="organization" value="${esc(draft.requested)}"></label>` : ''}
+      <h3 class="settings-label">관심 분야 <span>여러 개 고를 수 있어요</span></h3>
+      <div class="chips" role="group" aria-label="관심 분야">${FIELDS.map((f) =>
+        `<button type="button" class="chip" data-pick-field="${f.id}" aria-pressed="${draft.fields.has(f.id)}">${f.label}</button>`).join('')}</div>
+      <button type="button" class="auth-submit settings-save" data-settings-save>저장</button>
+      <p class="auth-switch">${hasSettings
+        ? '<button type="button" class="auth-link" data-settings-clear>설정 지우기</button>'
         : '<button type="button" class="auth-link" data-school-close>나중에 할게요</button>'}</p>`;
-    dialog.showModal();
-    const picked = dialog.querySelector('[aria-pressed="true"]') || dialog.querySelector('.school-option');
-    if (picked) picked.focus();
+    // 다시 그리면 포커스가 사라지므로 방금 누른 버튼(또는 입력칸)으로 돌려놓음
+    const el = focus && dialog.querySelector(focus);
+    if (el) el.focus();
+  }
+
+  function applySettings(school, requested, fields) {
+    state.interests = Interests.set(fields);
+    applySchool(school, requested); // 화면을 다시 그리고 서버에도 저장
   }
 
   // 고르지 않고 닫아도 다시 묻지 않음
@@ -560,10 +650,30 @@
     const field = e.target.closest('[data-field]');
     if (field) { const f = field.dataset.field; state.fields.has(f) ? state.fields.delete(f) : state.fields.add(f); renderFilters(); renderList(); return; }
     const bm = e.target.closest('[data-bm]');
-    if (bm) { state.bookmarks = Bookmarks.toggle(bm.dataset.bm); renderTabs(); renderList(); return; }
+    if (bm) { state.bookmarks = Bookmarks.toggle(bm.dataset.bm); renderTabs(); renderRecommendations(); return; }
+    const quick = e.target.closest('[data-quick-field]');
+    if (quick) { const s = MySchool.get(); applySettings(s.school, s.requestedSchool, [...state.interests, quick.dataset.quickField]); return; }
     if (e.target.closest('[data-open-school]')) { openSchool(); return; }
-    const school = e.target.closest('[data-school]');
-    if (school) { $('schoolDialog').close(); applySchool(school.dataset.school); return; }
+    const pickSchool = e.target.closest('[data-pick-school]');
+    if (pickSchool) {
+      const s = pickSchool.dataset.pickSchool;
+      draft.school = draft.school === s ? '' : s; // 한 번 더 누르면 선택 해제
+      renderSettings(draft.school === 'other' ? '[data-requested]' : `[data-pick-school="${s}"]`);
+      return;
+    }
+    const pickField = e.target.closest('[data-pick-field]');
+    if (pickField) {
+      const f = pickField.dataset.pickField;
+      draft.fields.has(f) ? draft.fields.delete(f) : draft.fields.add(f);
+      renderSettings(`[data-pick-field="${f}"]`);
+      return;
+    }
+    if (e.target.closest('[data-settings-save]')) {
+      $('schoolDialog').close();
+      applySettings(draft.school, draft.school === 'other' ? draft.requested.trim() : '', [...draft.fields]);
+      return;
+    }
+    if (e.target.closest('[data-settings-clear]')) { $('schoolDialog').close(); applySettings('', '', []); return; }
     if (e.target.closest('[data-school-close]')) { $('schoolDialog').close(); return; }
     if (e.target.closest('[data-open-login]')) { openAuth(); return; }
     if (e.target.closest('[data-login-discord]')) {
@@ -585,7 +695,7 @@
       return;
     }
     if (e.target.closest('[data-logout]')) {
-      if (!Auth.logout()) { state.user = null; state.subs = null; state.authMsg = ''; renderAuth(); authChanged(); } // 이메일 로그인은 이 자리에서 로그아웃
+      if (!Auth.logout()) { state.user = null; state.subs = null; state.authMsg = ''; renderAuth(); renderRecommendations(); authChanged(); } // 이메일 로그인은 이 자리에서 로그아웃
       return;
     }
     const unsub = e.target.closest('[data-unsub]');
@@ -594,18 +704,19 @@
   });
   document.addEventListener('submit', (e) => {
     if (e.target.dataset.authForm) { e.preventDefault(); submitAuth(e.target); return; }
-    if ('schoolOther' in e.target.dataset) {
-      e.preventDefault();
-      $('schoolDialog').close();
-      applySchool('other', e.target.requested.value.trim());
-      return;
-    }
     if (e.target.id !== 'subsForm') return;
     e.preventDefault();
     const keyword = $('subsInput').value.trim();
     if (keyword) syncSubs(Api.addSubscription(keyword)).then(() => { const input = $('subsInput'); if (input) input.focus(); });
   });
   $('search').addEventListener('input', (e) => { state.q = e.target.value; renderList(); });
+  $('schoolDialog').addEventListener('input', (e) => { if (e.target.matches('[data-requested]')) draft.requested = e.target.value; });
+  // 학교 이름 칸에서 Enter를 누르면 저장 버튼과 같게
+  $('schoolDialog').addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || !e.target.matches('[data-requested]') || e.isComposing) return; // 한글 조합 중 Enter는 무시
+    e.preventDefault();
+    $('schoolDialog').querySelector('[data-settings-save]').click();
+  });
   $('sort').addEventListener('change', (e) => { state.sort = e.target.value; renderList(); });
   $('resetBtn').addEventListener('click', () => {
     state.fields.clear(); state.subtype = null; state.region = null; state.venue = null; state.q = ''; $('search').value = ''; renderFilters(); renderList();

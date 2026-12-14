@@ -195,3 +195,43 @@ def test_title_repeats_are_dropped_but_fields_kept():
     assert "summary" in items[0]
     assert "summary" not in items[1] and items[1]["fields"] == ["ai"]
     assert "summary" not in items[2]
+
+
+# ── 테크 글 거르기 (useful) ───────────────────────────────────
+def make_tech(n):
+    return [{"id": f"geeknews-{i}", "category": "tech", "source": "GeekNews", "title": f"테크 글 {i}", "fields": []} for i in range(n)]
+
+
+def test_schema_and_prompt_ask_for_useful():
+    assert "useful" in summarize.RESPONSE_SCHEMA["items"]["required"]
+    assert "useful:" in summarize.SYSTEM_PROMPT
+
+
+def test_tech_results_keep_the_judgment():
+    rows = [
+        {"id": "geeknews-0", "summary": ["새 버전 출시"], "fields": ["ai"], "useful": True},
+        {"id": "geeknews-1", "summary": [], "fields": [], "useful": False},       # 비어도 판단은 남김
+        {"id": "geeknews-2", "summary": ["판단 없음"], "fields": []},             # useful이 빠짐
+        {"id": "geeknews-3", "summary": ["문자열"], "fields": [], "useful": "true"},
+    ]
+    results, _ = run(make_tech(4), [FakeResponse(rows=rows)])
+    assert results == {
+        "geeknews-0": {"summary": ["새 버전 출시"], "fields": ["ai"], "useful": True},
+        "geeknews-1": {"summary": [], "fields": [], "useful": False},
+    }
+
+
+def test_other_categories_ignore_useful():
+    rows = [{"id": "jbnu-0", "summary": ["공지 요약"], "fields": [], "useful": False}]
+    results, _ = run(make(1), [FakeResponse(rows=rows)])
+    assert results == {"jbnu-0": {"summary": ["공지 요약"], "fields": []}}
+
+
+def test_judge():
+    items = make_tech(4) + make(1)
+    results = {"geeknews-0": {"summary": ["요약"], "fields": [], "useful": True},
+               "geeknews-1": {"summary": ["요약"], "fields": [], "useful": False}}   # 2·3은 판단 없음
+    keep, hidden, retry = summarize.judge(items, results)
+    assert (hidden, retry) == (1, 2)
+    assert [(it["id"], it.get("hidden", False)) for it in keep] == [
+        ("geeknews-0", False), ("geeknews-1", True), ("jbnu-0", False)]

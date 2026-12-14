@@ -3,8 +3,10 @@
   1. collect   각 수집기(sources/*.py)의 fetch()를 돌려 Item 목록을 모읍니다.
   2. find_new  형식 검사 → 중복 제거(dedupe.py)를 거쳐 처음 보는 글만 남깁니다.
      backlog   처음 수집하는 사이트의 밀린 글을 골라 둡니다. 저장은 하되 6·7번에서 뺍니다 (backlog.py).
-  3. cap      새 글이 너무 많으면 최신 글부터 일부만 처리하고 나머지는 다음 실행으로 미룹니다.
+  3. cap      새 글이 너무 많으면 일부만 처리하고 나머지는 다음 실행으로 미룹니다 (테크가 아닌 글 먼저).
   4. summarize 새 글의 본문을 가져와 AI로 요약합니다 (summarize.py).
+               테크 글은 AI가 쓸모없다고 하면 hidden을 붙여 웹·게시·알림에서 빼고,
+               판단을 받지 못하면 저장하지 않고 다음 실행에서 다시 판단합니다.
   5. save      새 글을 DynamoDB(ITEMS_TABLE)에 저장하고, 중복 비교용 키를 SEEN_TABLE에 적습니다.
   6. post      새 글을 디스코드 서버 채널에 요약과 함께 올립니다 (channels.py).
   7. notify    새 글을 키워드 구독자에게 디스코드 DM으로 알립니다 (notify.py).
@@ -22,13 +24,13 @@ import dedupe
 import notify
 import summarize
 from common.item import CATEGORIES, FIELDS, REGIONS, VENUES
-from sources import dev_event, geeknews, github_trending, jumpit, univ_cbnu, univ_jbnu, univ_knu, univ_pnu
+from sources import dev_event, geeknews, github_trending, jumpit, univ_jbnu, univ_knu, univ_pnu
 
 # 수집기 등록 — 새 사이트를 만들면 여기에 추가.
 # 다른 사이트에 같은 글이 있으면 여기서 먼저 나온 사이트의 글만 남습니다 (dedupe.cross_site).
 SOURCES = [
     univ_jbnu,
-    univ_cbnu,
+    # univ_cbnu — 2026-12 충북대가 자동 요청을 403으로 막기 시작해 끔 (crawler/README.md 참고)
     univ_knu,
     univ_pnu,
     jumpit,
@@ -154,10 +156,15 @@ def cap(items, limit=None):
     """한 번에 처리할 새 글 수를 제한합니다. (이번에 처리할 글, 다음으로 미룬 개수)
 
     처음 배포했을 때처럼 새 글이 한꺼번에 많이 들어오면 본문 요청과 요약 호출이 몰리므로
-    최신 글부터 limit건만 처리합니다. 미룬 글은 저장하지 않으므로 다음 실행에서 다시 새 글로 잡힙니다.
+    limit건만 처리합니다. 미룬 글은 저장하지 않으므로 다음 실행에서 다시 새 글로 잡힙니다.
+
+    테크가 아닌 글을 최신 글부터 먼저 채우고, AI 판단을 받는 테크 글(summarize.JUDGED_CATEGORIES)은 남은 칸에 넣습니다.
+    Gemini가 멈추면 판단을 못 받은 테크 글이 저장되지 않고 매번 새 글로 다시 잡히는데(summarize.judge),
+    날짜도 최신이라 그대로 두면 학교·채용·대회 글을 계속 밀어내기 때문입니다.
     """
     limit = MAX_NEW_PER_RUN if limit is None else limit
     ordered = sorted(items, key=lambda it: it["date"], reverse=True)  # 날짜가 같으면 수집한 순서 유지
+    ordered.sort(key=lambda it: it["category"] in summarize.JUDGED_CATEGORIES)   # 안정 정렬: 각 묶음 안의 최신순 유지
     return ordered[:limit], max(0, len(ordered) - limit)
 
 
@@ -190,18 +197,28 @@ def load_bodies(items, raw_items, pause=BODY_PAUSE):
 
 
 def add_summaries(items, raw_items):
-    """새 글에 AI 요약을 붙입니다. 실패하면 요약 없이 그대로 둡니다 (수집·저장은 계속)."""
+    """새 글에 AI 요약을 붙이고 테크 글을 AI 판단대로 거릅니다 (summarize.judge).
+
+    (저장할 글, 요약한 글 수, 숨긴 글 수, 다음 실행으로 미룬 글 수)를 돌려줍니다.
+    요약에 실패하면 요약 없이 그대로 저장합니다. 다만 테크 글은 판단을 받지 못했으므로 다음 실행으로 미룹니다.
+    GEMINI_API_KEY가 없으면 요약도 거르기도 하지 않습니다 (기능이 꺼진 것으로 봄).
+    """
     if not os.environ.get("GEMINI_API_KEY"):
         # 본문은 요약에만 쓰므로, 요약이 꺼져 있으면 본문 페이지(새 글마다 요청 1번)도 가져오지 않습니다.
         print("요약 건너뜀: GEMINI_API_KEY가 없음")
-        return 0
+        return items, 0, 0, 0
+    results = {}
     try:
         results = summarize.summarize(items, load_bodies(items, raw_items))
         summarize.apply(items, results)
-        return sum(1 for r in results.values() if r["summary"])
     except Exception as e:
         print(f"요약 실패: {e}")
-        return 0
+    keep, hidden, retry = summarize.judge(items, results)
+    if hidden:
+        print(f"테크 글 {hidden}건은 AI가 쓸모없다고 판단해 숨김 (저장만 함)")
+    if retry:
+        print(f"테크 글 {retry}건은 AI 판단을 받지 못해 저장하지 않음 (다음 실행에서 다시 판단)")
+    return keep, sum(1 for r in results.values() if r["summary"]), hidden, retry
 
 
 def save(items, table):
@@ -235,8 +252,8 @@ def find_quiet(new_items, seen_table):
 
 
 def to_announce(saved, quiet):
-    """저장한 글 중 채널 게시·DM 알림을 보낼 글."""
-    return [it for it in saved if it["id"] not in quiet]
+    """저장한 글 중 채널 게시·DM 알림을 보낼 글. 밀린 글과 숨긴 글은 뺍니다."""
+    return [it for it in saved if it["id"] not in quiet and not it.get("hidden")]
 
 
 def lambda_handler(event, context):
@@ -251,7 +268,7 @@ def lambda_handler(event, context):
     new_items, stats["deferred"] = cap(new_items)
     if stats["deferred"]:
         print(f"새 글이 많아 {len(new_items)}건만 처리하고 {stats['deferred']}건은 다음 실행으로 미룸")
-    stats["summarized"] = add_summaries(new_items, raw_items)
+    new_items, stats["summarized"], stats["hidden"], stats["retry"] = add_summaries(new_items, raw_items)
     saved = save(new_items, items_table)
     stats["saved"] = len(saved)
     try:
@@ -259,7 +276,7 @@ def lambda_handler(event, context):
     except Exception as e:  # 키를 못 적어도 저장은 끝났으므로 계속 (다음에 사이트 간 중복을 못 잡을 수 있음)
         print(f"중복 비교용 키 기록 실패: {e}")
     announce = to_announce(saved, quiet)
-    stats["quiet"] = len(saved) - len(announce)
+    stats["quiet"] = sum(1 for it in saved if it["id"] in quiet)
     if stats["quiet"]:
         print(f"밀린 글 {stats['quiet']}건은 저장만 하고 게시·알림하지 않음")
     # 게시·알림이 실패해도 저장은 이미 끝났으므로 실행 자체는 성공으로 둡니다.
@@ -288,6 +305,6 @@ if __name__ == "__main__":
         from dotenv import load_dotenv
         load_dotenv()
         new_items, _ = cap(new_items, int(sys.argv[1]))
-        add_summaries(new_items, raw_items)
+        new_items = add_summaries(new_items, raw_items)[0]
     for it in new_items:
         print(json.dumps(it, ensure_ascii=False))
