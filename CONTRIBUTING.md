@@ -16,7 +16,20 @@
    git push -u origin feat/web-bookmark
    ```
 4. **PR 올리기** — GitHub에서 Pull Request를 만들고 본문에 `Closes #이슈번호`를 적습니다.
-5. **리뷰 후 merge** — 팀원 1명이 확인하면 **Squash and merge** 합니다. merge한 브랜치는 삭제합니다.
+5. **리뷰 후 merge** — PR 아래 테스트(CI)가 모두 초록색이고 팀원 1명이 확인하면 **Squash and merge** 합니다. merge한 브랜치는 삭제합니다.
+
+## 자동 테스트 (CI)
+
+PR을 올리거나 `main`에 합쳐질 때마다 GitHub Actions가 [`.github/workflows/test.yml`](.github/workflows/test.yml)을 돌립니다.
+crawler · api · bot · 통합 테스트(`tests/integration`)를 폴더별로 `pytest`하고, `web/js/*.js`의 문법을 검사합니다.
+네트워크와 AWS 계정 없이 돌아서 비밀 값은 필요 없습니다.
+
+빨간 X가 뜨면 PR 아래 **Details**에서 실패한 테스트를 보고 고친 뒤 다시 push 하면 됩니다. 올리기 전에 내 컴퓨터에서 먼저 돌려 볼 수도 있습니다.
+
+```bash
+cd crawler && pytest          # api, bot도 같은 방법
+pytest tests/integration      # 저장소 맨 위에서
+```
 
 ## 브랜치 이름
 
