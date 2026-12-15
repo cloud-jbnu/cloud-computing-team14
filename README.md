@@ -56,7 +56,7 @@ python web/serve.py
 [CONTRIBUTING.md](CONTRIBUTING.md)를 먼저 읽어 주세요. 요약하면:
 
 1. `main`에 직접 push하지 않습니다.
-2. 이슈를 만들고 → 브랜치에서 작업하고 → PR을 올리고 → 1명이 확인하면 merge합니다.
+2. 이슈를 만들고 → 브랜치에서 작업하고 → PR을 올리고 → 자동 테스트(CI)가 통과하고 1명이 확인하면 merge합니다.
 3. API 키·토큰은 `.env`에만 넣고 커밋하지 않습니다.
 
 ## 일정 (4주)

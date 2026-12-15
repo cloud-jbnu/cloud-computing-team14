@@ -1,0 +1,64 @@
+# PR을 올리거나 main에 합쳐질 때마다 테스트를 돌립니다.
+# 모든 테스트는 네트워크·AWS 계정 없이 돌아서 비밀 값(Secrets)이 필요 없습니다.
+# 폴더마다 conftest.py가 자기 src/를 불러오므로(같은 모듈 이름이 겹침) 폴더별로 따로 돌립니다.
+name: test
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:   # 같은 PR에 커밋을 연달아 올리면 이전 실행은 취소
+  group: test-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pytest:
+    name: pytest (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false   # 한 폴더가 실패해도 나머지 결과는 끝까지 보기
+      matrix:
+        include:
+          - name: crawler
+            dir: crawler
+            requirements: crawler/requirements.txt
+          - name: api
+            dir: api
+            requirements: crawler/requirements.txt   # api 테스트는 boto3·pytest만 필요 (api/tests/conftest.py)
+          - name: bot
+            dir: bot
+            requirements: bot/requirements.txt
+          - name: integration
+            dir: .
+            target: tests/integration
+            requirements: tests/integration/requirements.txt
+    env:
+      AWS_DEFAULT_REGION: us-east-1   # boto3가 리전 없이 만들어지면 오류가 나므로 (실제 AWS는 부르지 않음)
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"   # Lambda 런타임과 같게 (infra/template.yaml)
+          cache: pip
+          cache-dependency-path: ${{ matrix.requirements }}
+      - run: pip install -r ${{ matrix.requirements }}
+      - run: python -m pytest ${{ matrix.target }} -q
+        working-directory: ${{ matrix.dir }}
+
+  web:
+    name: web (JS 문법 검사)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: for f in web/js/*.js; do node --check "$f" || exit 1; done
