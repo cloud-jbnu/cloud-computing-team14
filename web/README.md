@@ -81,7 +81,11 @@ CSS·JS를 고치면 `index.html`에서 해당 파일 주소 끝의 `?v=2` 숫�
 
 `js/api.js` 맨 위의 `API_BASE`, `AUTH_BASE`, `AUTH_CLIENT_ID` 세 값을 모두 넣어야 켜집니다. 값은 배포 후 Outputs에 나옵니다 ([infra/README.md](../infra/README.md)). 비어 있으면 로그인 버튼을 눌렀을 때 안내 문구만 나옵니다.
 
-로그인 후 돌아오는 주소는 `http://localhost:8765/`로 등록돼 있으므로, 로컬에서는 꼭 이 포트로 열어야 합니다.
+로그인 후 돌아오는 주소는 `http://localhost:8765/`와 배포할 때 넘긴 `WebOrigin`(GitHub Pages 주소)으로 등록돼 있으므로, 로컬에서는 꼭 이 포트로 열어야 합니다.
+
+## 공개 주소
+
+main에 합쳐지면 GitHub Actions가 이 폴더를 https://cloud-jbnu.github.io/cloud-computing-team14/ 에 올립니다. 처음 설정은 [infra/README.md](../infra/README.md#웹-공개-github-pages) 참고.
 
 ## 백엔드 연결
 

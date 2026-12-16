@@ -60,7 +60,10 @@ Parameters:
   WebOrigin:
     Type: String
     Default: http://localhost:8765
-    Description: 웹이 열리는 주소. 로그인 후 여기로 돌아옵니다 (끝에 / 없이)
+    Description: 웹을 공개한 주소 (예 https://cloud-jbnu.github.io/cloud-computing-team14, 끝에 / 없이). 로그인 후 여기로 돌아옵니다. localhost:8765는 늘 함께 등록됩니다
+
+Conditions:
+  WebIsLocal: !Equals [!Ref WebOrigin, "http://localhost:8765"]
 
 Globals:
   Function:
@@ -264,10 +267,15 @@ Resources:
       # 이메일 로그인은 웹 화면에서 Cognito API(InitiateAuth)를 직접 부릅니다. 비밀번호는 HTTPS로 Cognito에만 갑니다.
       ExplicitAuthFlows: [ALLOW_USER_PASSWORD_AUTH, ALLOW_REFRESH_TOKEN_AUTH]
       PreventUserExistenceErrors: ENABLED      # 로그인 실패 때 "없는 계정"인지 드러내지 않기
-      CallbackURLs:
-        - !Sub "${WebOrigin}/"
-      LogoutURLs:
-        - !Sub "${WebOrigin}/"
+      # 로컬 개발(localhost:8765)과 공개 주소(WebOrigin) 둘 다에서 로그인되게 둘 다 등록합니다
+      CallbackURLs: !If
+        - WebIsLocal
+        - ["http://localhost:8765/"]
+        - ["http://localhost:8765/", !Sub "${WebOrigin}/"]
+      LogoutURLs: !If
+        - WebIsLocal
+        - ["http://localhost:8765/"]
+        - ["http://localhost:8765/", !Sub "${WebOrigin}/"]
 
   # ── 로그인한 사용자의 키워드 구독: /me/subscriptions ───
   MeApiFunction:

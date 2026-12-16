@@ -11,7 +11,9 @@
 (function () {
   const KEY = 'csradar.auth';       // 토큰 (localStorage)
   const PKCE_KEY = 'csradar.pkce';  // 디스코드 로그인 도중에만 쓰는 값 (sessionStorage)
-  const REDIRECT_URI = `${location.origin}/`; // infra/template.yaml의 WebOrigin + "/" 와 같아야 함
+  // 이 페이지가 있는 폴더 주소. 로컬은 http://localhost:8765/, GitHub Pages는 https://<조직>.github.io/<저장소>/
+  // infra/template.yaml의 CallbackURLs(localhost + WebOrigin + "/")에 들어 있어야 합니다.
+  const REDIRECT_URI = new URL('./', location.href).href;
   // AUTH_BASE(https://<도메인>.auth.<리전>.amazoncognito.com)에서 리전을 꺼내 Cognito API 주소를 만듭니다.
   const REGION = (String(AUTH_BASE).match(/\.auth\.([a-z0-9-]+)\.amazoncognito\.com/) || [])[1];
   const IDP_URL = REGION ? `https://cognito-idp.${REGION}.amazonaws.com/` : '';

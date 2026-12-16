@@ -75,7 +75,7 @@ sam deploy --parameter-overrides DiscordClientId=<Client ID> DiscordClientSecret
   - 키의 요금제에서 기본 모델로 검색이 안 되면 `ChatSearchModel=<검색이 되는 모델>`로 검색에만 다른 모델을 쓸 수 있습니다. 검색이 실패해도 챗봇은 모아 둔 글로 답합니다.
 - 토큰과 키는 다음 배포 때 다시 넘기지 않으면 SAM이 이전 값을 기억하지 못하고 빈 값이 되니 매번 같이 넘겨 주세요.
 - 크롤러 주기는 `CrawlSchedule=rate(30 minutes)`처럼 바꿀 수 있지만 **30분~3시간**만 받습니다. 학교 게시판은 첫 쪽(10~20건)만 읽는데 바쁜 날은 하루 8건 넘게 올라와서, 주기가 길면 글을 놓칩니다. 더 길게 하려면 학교 수집기가 여러 쪽을 읽도록 먼저 고쳐야 합니다.
-- 웹을 `http://localhost:8765`가 아닌 주소에서 열 거라면 `WebOrigin=https://내-주소`도 같이 넘깁니다 (끝에 `/` 없이). 로그인 후 돌아올 주소로 등록됩니다.
+- 웹을 GitHub Pages에 올렸다면 `WebOrigin=https://cloud-jbnu.github.io/cloud-computing-team14`도 같이 넘깁니다 (끝에 `/` 없이). 로그인 후 돌아올 주소로 등록되고, `http://localhost:8765`는 넘기든 안 넘기든 늘 함께 등록됩니다. 다른 키처럼 매번 같이 넘겨야 합니다.
 - 바뀌는 리소스 목록이 나오면 확인하고 `y`.
 - 끝나면 **Outputs** 값을 `web/js/api.js` 맨 위에 넣습니다.
 
@@ -86,6 +86,17 @@ sam deploy --parameter-overrides DiscordClientId=<Client ID> DiscordClientSecret
 | `AuthClientId` | `AUTH_CLIENT_ID` |
 | `DiscordRedirectUri` | 디스코드 개발자 포털 → OAuth2 → Redirects |
 | `DiscordInteractionsUrl` | 디스코드 개발자 포털 → General Information → Interactions Endpoint URL |
+
+## 웹 공개 (GitHub Pages)
+
+`web/` 폴더는 [`.github/workflows/pages.yml`](../.github/workflows/pages.yml)이 main에 합쳐질 때마다 GitHub Pages에 올립니다.
+주소: https://cloud-jbnu.github.io/cloud-computing-team14/
+
+1. 처음 한 번: 저장소 **Settings → Pages → Build and deployment → Source**를 **GitHub Actions**로 바꿉니다 (저장소 관리자만 가능).
+2. 위 Outputs 값을 `web/js/api.js`에 넣은 PR을 main에 합치면 자동으로 올라갑니다. 바로 다시 올리려면 **Actions → pages → Run workflow**.
+3. 위 배포 명령에 `WebOrigin=https://cloud-jbnu.github.io/cloud-computing-team14`를 붙여 한 번 더 배포해야 공개 주소에서 로그인이 됩니다.
+
+`api.js`의 세 값(API 주소, Cognito 주소, 앱 Client ID)은 브라우저에 그대로 보이는 공개 값이라 커밋해도 됩니다. 디스코드 Secret·봇 토큰·Gemini 키는 절대 넣지 않습니다.
 
 ## 확인
 
