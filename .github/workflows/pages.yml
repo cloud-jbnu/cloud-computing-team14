@@ -1,0 +1,38 @@
+# main에 web/ 변경이 합쳐질 때마다 web/ 폴더를 GitHub Pages에 올립니다.
+# 주소: https://cloud-jbnu.github.io/cloud-computing-team14/
+# 처음 한 번 저장소 Settings → Pages → Source를 "GitHub Actions"로 바꿔야 동작합니다.
+# 백엔드(AWS) 배포는 Learner Lab 자격 증명이 필요해서 여기서 하지 않습니다 (infra/README.md).
+name: pages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "web/**"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:   # 배포가 겹치면 먼저 시작한 것을 끝까지 두고 다음 것은 기다림
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: web
+      - id: deployment
+        uses: actions/deploy-pages@v4
