@@ -24,15 +24,19 @@ import dedupe
 import notify
 import summarize
 from common.item import CATEGORIES, FIELDS, REGIONS, VENUES
-from sources import dev_event, geeknews, github_trending, jumpit, univ_jbnu, univ_knu, univ_pnu
+from sources import (dev_event, geeknews, github_trending, jumpit, univ_cbnu, univ_gnu, univ_jbnu, univ_kangwon,
+                     univ_knu, univ_pnu, univ_snu)
 
 # 수집기 등록 — 새 사이트를 만들면 여기에 추가.
 # 다른 사이트에 같은 글이 있으면 여기서 먼저 나온 사이트의 글만 남습니다 (dedupe.cross_site).
 SOURCES = [
     univ_jbnu,
-    # univ_cbnu — 2026-12 충북대가 자동 요청을 403으로 막기 시작해 끔 (crawler/README.md 참고)
+    univ_cbnu,   # 2026-12-13에 403으로 막혀 껐다가, 12-17에 다시 열린 것을 확인하고 켬
     univ_knu,
     univ_pnu,
+    univ_snu,
+    univ_kangwon,
+    univ_gnu,
     jumpit,
     dev_event,
     geeknews,

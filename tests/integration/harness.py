@@ -150,7 +150,7 @@ class _Response:
 
 class FakeDiscord:
     """requests.Session 자리에 들어가는 가짜. 디스코드와 Gemini로 가는 요청만 받습니다."""
-    CHANNELS = ("전북대", "충북대", "경북대", "부산대", "취업", "공모전", "트렌드")
+    CHANNELS = ("전북대", "충북대", "경북대", "부산대", "서울대", "강원대", "경상국립대", "취업", "공모전", "트렌드")
 
     def __init__(self, channels=CHANNELS, roles=(), dm_blocked=()):
         self.channels = {name: f"80{i:016d}" for i, name in enumerate(channels)}

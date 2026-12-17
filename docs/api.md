@@ -8,7 +8,7 @@ crawler, web, bot이 모두 이 형식을 기준으로 맞춥니다. 바꿀 때�
 |---|---|---|---|
 | `id` | string | ✓ | 출처별로 고유한 값 (예: `kaist-cs-20261110-012`) |
 | `category` | string | ✓ | `univ` · `contest` · `jobs` · `tech` |
-| `subtype` | string | ✓ | 학교명(전북대·충북대·경북대·부산대) / 대회 종류(해커톤·공모전·경진대회·CTF) / 채용 형태(인턴·신입·채용연계) / `GitHub`·`최신기술`·`이슈` |
+| `subtype` | string | ✓ | 학교명(전북대·충북대·경북대·부산대·서울대·강원대·경상국립대) / 대회 종류(해커톤·공모전·경진대회·CTF) / 채용 형태(인턴·신입·채용연계) / `GitHub`·`최신기술`·`이슈` |
 | `source` | string | ✓ | 출처 이름 (학과, 주최, 회사 등) |
 | `title` | string | ✓ | 제목 |
 | `fields` | string[] | ✓ | `backend` `frontend` `ai` `data` `cloud` `network` `security` `mobile` 중 0개 이상 |
@@ -102,7 +102,7 @@ DynamoDB `SUBSCRIPTIONS_TABLE`에 한 줄이 "사용자 한 명 + 키워드 한 
 | `GET /me/profile` | 내 설정 |
 | `PUT /me/profile` 본문 `{ "school": "전북대", "requestedSchool": null, "fields": ["backend", "ai"] }` | 저장. 학교가 `null`이고 관심 분야도 비어 있으면 설정을 지움 |
 
-둘 다 `{ "school": "전북대" | "other" | null, "requestedSchool": "서울대" | null, "fields": ["backend", ...] }`를 돌려줍니다.
+둘 다 `{ "school": "전북대" | "other" | null, "requestedSchool": "카이스트" | null, "fields": ["backend", ...] }`를 돌려줍니다.
 
 - `school`: `api/src/schools.py`의 학교 중 하나, 목록에 없으면 `"other"`, 정하지 않았으면 `null`. 그 밖의 값은 `400`.
 - `requestedSchool`: `school`이 `"other"`일 때만 저장하는 학교 이름 (30자까지). 어느 학교 요청이 많은지 보려고 받습니다.

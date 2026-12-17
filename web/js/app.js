@@ -475,7 +475,7 @@
       <h3 class="settings-label">학교</h3>
       <div class="school-options" role="group" aria-label="학교">${SUBTYPES.univ.map((s) => schoolBtn(s, s)).join('')}${schoolBtn('other', '목록에 없음')}</div>
       ${draft.school === 'other' ? `<label class="auth-field settings-other"><span>다니는 학교 (선택, 추가할 때 참고할게요)</span>
-        <input data-requested type="text" maxlength="30" placeholder="예: 서울대" autocomplete="organization" value="${esc(draft.requested)}"></label>` : ''}
+        <input data-requested type="text" maxlength="30" placeholder="예: 카이스트" autocomplete="organization" value="${esc(draft.requested)}"></label>` : ''}
       <h3 class="settings-label">관심 분야 <span>여러 개 고를 수 있어요</span></h3>
       <div class="chips" role="group" aria-label="관심 분야">${FIELDS.map((f) =>
         `<button type="button" class="chip" data-pick-field="${f.id}" aria-pressed="${draft.fields.has(f.id)}">${f.label}</button>`).join('')}</div>
