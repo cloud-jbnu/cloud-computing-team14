@@ -27,7 +27,8 @@ window.SUBTYPES = {
   tech:    ['GitHub', '최신기술', '이슈'],
 };
 // 수집을 멈춘 학교: 예전 공지는 보이지만 새 공지가 없음 (crawler/README.md "수집하지 않기로 한 사이트")
-window.PAUSED_SCHOOLS = ['충북대'];
+// 학교 선택 창에 "새 공지 수집 중단"으로 표시됩니다. 지금은 없음 (충북대는 2026-12-17에 다시 켬)
+window.PAUSED_SCHOOLS = [];
 
 // 근무지·행사 장소(시·도)와 대회 진행 방식. crawler/src/common/item.py의 REGIONS·VENUES와 같은 값
 window.REGIONS = ['서울', '경기', '인천', '강원', '대전', '세종', '충북', '충남', '광주', '전북', '전남', '대구', '경북', '부산', '울산', '경남', '제주'];
