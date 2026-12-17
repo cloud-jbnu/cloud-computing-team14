@@ -16,7 +16,7 @@ CATEGORIES = ["univ", "contest", "jobs", "tech"]
 FIELDS = ["backend", "frontend", "ai", "data", "cloud", "network", "security", "mobile"]
 # 공지를 모으는 학교 (category가 univ인 글의 subtype). 학교 수집기(sources/univ_*.py)의 SCHOOL과 같아야 하고,
 # 웹(web/js/data.js의 SUBTYPES.univ)과 API(api/src/schools.py)에도 같은 목록이 있습니다.
-SCHOOLS = ["전북대", "충북대", "경북대", "부산대"]
+SCHOOLS = ["전북대", "충북대", "경북대", "부산대", "서울대", "강원대", "경상국립대"]
 # Item의 regions(근무지·행사 장소, 시·도)와 venue(대회 진행 방식)에 쓸 수 있는 값. 웹(web/js/data.js)과 docs/api.md에도 있습니다.
 REGIONS = ["서울", "경기", "인천", "강원", "대전", "세종", "충북", "충남", "광주", "전북", "전남",
            "대구", "경북", "부산", "울산", "경남", "제주"]

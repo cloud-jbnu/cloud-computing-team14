@@ -10,7 +10,7 @@ import channels
 import notify
 import summarize
 from common.item import CATEGORIES, FIELDS, SCHOOLS
-from sources import dev_event, jumpit, univ_cbnu, univ_jbnu, univ_knu, univ_pnu
+from sources import dev_event, jumpit, univ_cbnu, univ_gnu, univ_jbnu, univ_kangwon, univ_knu, univ_pnu, univ_snu
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -61,7 +61,7 @@ def test_source_tags_map_to_known_fields():
 
 def test_schools_match_everywhere():
     """학교를 추가할 때 수집기·웹·API(내 학교 설정, 챗봇)가 같은 목록을 쓰는지."""
-    assert sorted(m.SCHOOL for m in (univ_jbnu, univ_cbnu, univ_knu, univ_pnu)) == sorted(SCHOOLS)
+    assert sorted(m.SCHOOL for m in (univ_jbnu, univ_cbnu, univ_knu, univ_pnu, univ_snu, univ_kangwon, univ_gnu)) == sorted(SCHOOLS)
     web = re.search(r"univ:\s*\[([^\]]*)\]", read("web/js/data.js"))
     assert re.findall(r"'([^']+)'", web[1]) == SCHOOLS
     api = re.search(r"^SCHOOLS\s*=\s*\[([^\]]*)\]", read("api/src/schools.py"), re.M)

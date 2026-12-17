@@ -43,6 +43,9 @@ crawler/
 | `univ_jbnu` | 전북대 교내공지 | univ / 전북대 | `jbnu` |
 | `univ_knu` | 경북대 공지사항 | univ / 경북대 | `knu` |
 | `univ_pnu` | 부산대 공지사항 | univ / 부산대 | `pnu` |
+| `univ_snu` | 서울대 일반공지 | univ / 서울대 | `snu` |
+| `univ_kangwon` | 강원대 일반공지 (4개 캠퍼스) | univ / 강원대 | `kangwon` |
+| `univ_gnu` | 경상국립대 공지사항 | univ / 경상국립대 | `gnu` |
 | `jumpit` | 점핏 신입 채용 (전체 쪽) | jobs / 신입·인턴 | `jumpit` |
 | `dev_event` | Dev-Event 저장소의 대회 (마감 지난 대회 제외) | contest | `devevent` |
 | `geeknews` | GeekNews RSS | tech / 최신기술 | `geeknews` |
@@ -50,7 +53,7 @@ crawler/
 
 수집하지 않기로 한 사이트:
 
-- **충남대, 전남대**: `robots.txt`가 모든 경로의 수집을 막고 있습니다 (`Disallow: /`).
+- **충남대, 전남대, 제주대**: `robots.txt`가 모든 경로의 수집을 막고 있습니다 (`Disallow: /`).
 - **원티드**: 자동 요청을 403으로 차단합니다.
 - **충북대** (2026-12 끔): robots.txt는 없지만 공지 게시판이 자동 요청을 403으로 차단하기 시작했습니다. 수집기(`src/sources/univ_cbnu.py`)와 테스트는 남겨 두고 `handler.py`의 `SOURCES`에서만 뺐습니다. 이미 저장한 충북대 글은 그대로 보입니다.
 

@@ -1,7 +1,7 @@
 """/me/profile — 로그인한 사용자의 "내 설정"(학교 + 관심 분야). 이메일·디스코드 로그인 모두 씁니다.
 
   GET /me/profile  → {"school": "전북대" | "other" | null, "requestedSchool": "..." | null, "fields": ["backend", ...]}
-  PUT /me/profile  {"school": "전북대" | "other" | null, "requestedSchool": "서울대", "fields": ["ai"]}  → 저장한 값
+  PUT /me/profile  {"school": "전북대" | "other" | null, "requestedSchool": "카이스트", "fields": ["ai"]}  → 저장한 값
 
 - school은 schools.SCHOOLS 중 하나, 목록에 없는 학교면 "other", 고르지 않으면 null입니다.
 - "other"일 때 requestedSchool에 다니는 학교 이름을 적을 수 있습니다 (어느 학교 요청이 많은지 보려고).

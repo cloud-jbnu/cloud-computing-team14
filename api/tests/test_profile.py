@@ -38,7 +38,7 @@ def test_clean_accepts_known_school_other_and_null():
     assert user_profile.clean({"school": "other", "requestedSchool": "가" * 50})["requestedSchool"] == "가" * user_profile.MAX_REQUEST
     assert user_profile.clean({"school": None}) == {"school": None, "requestedSchool": None, "fields": None}
     # requestedSchool은 other일 때만 저장
-    assert user_profile.clean({"school": "부산대", "requestedSchool": "서울대"})["requestedSchool"] is None
+    assert user_profile.clean({"school": "부산대", "requestedSchool": "카이스트"})["requestedSchool"] is None
 
 
 def test_clean_rejects_unknown_school():
@@ -104,9 +104,9 @@ def test_put_then_get_and_discord_id_saved(table):
     assert table.rows["sub-d"]["discordId"] == "42"     # 크롤러가 DM 보낼 때 찾을 수 있게
     assert call(event(DISCORD)) == (200, {"school": "경북대", "requestedSchool": None, "fields": []})
 
-    call(event(EMAIL, "PUT", {"school": "other", "requestedSchool": "서울대"}))
+    call(event(EMAIL, "PUT", {"school": "other", "requestedSchool": "카이스트"}))
     assert "discordId" not in table.rows["sub-e"]
-    assert table.rows["sub-e"]["requestedSchool"] == "서울대"
+    assert table.rows["sub-e"]["requestedSchool"] == "카이스트"
 
 
 def test_put_null_removes_row(table):
