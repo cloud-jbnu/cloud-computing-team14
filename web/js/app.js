@@ -29,6 +29,7 @@
     mySchool: MySchool.get().school, // 내 학교: 학교 이름 | 'other' | ''
     interests: Interests.get(),      // 관심 분야 id 배열 (나를 위한 추천에 씀)
     grade: MyGrade.get(),            // 학년 id | '' (추천에 씀)
+    myRegion: MyRegion.get(),        // 내 지역 시·도 | '' (추천에 씀. state.region은 취업 탭의 지역 칩)
     schoolDm: null,       // 내 학교 새 공지 DM 받기 (서버에만 저장. 불러오기 전에는 null = 모름)
     schoolMsg: '',        // 내 학교 저장 관련 안내
   };
@@ -134,12 +135,13 @@
     const place = state.view === 'jobs' || state.view === 'contest';
     $('placeRow').hidden = !place;
     if (state.view === 'jobs') {
-      const mine = SCHOOL_REGION[state.mySchool];
+      const mine = state.myRegion || SCHOOL_REGION[state.mySchool];
+      const mineNote = state.myRegion ? '내 지역' : '내 학교';
       const present = new Set(state.items.filter((it) => it.category === 'jobs' && hasRegion(it)).flatMap((it) => it.regions));
       const regions = REGIONS.filter((r) => r === mine || present.has(r)).sort((a, b) => (b === mine) - (a === mine));
       $('placeLabel').textContent = '지역';
       $('placeChips').innerHTML = [null, ...regions].map((r) =>
-        `<button type="button" class="chip" data-region="${r || ''}" aria-pressed="${state.region === r}">${r ? esc(r) : '전체'}${r && r === mine ? '<span class="chip-note">내 학교</span>' : ''}</button>`
+        `<button type="button" class="chip" data-region="${r || ''}" aria-pressed="${state.region === r}">${r ? esc(r) : '전체'}${r && r === mine ? `<span class="chip-note">${mineNote}</span>` : ''}</button>`
       ).join('');
     } else if (state.view === 'contest') {
       $('placeLabel').textContent = '방식';
@@ -259,7 +261,7 @@
   // ── 나를 위한 추천 (recommend.js): 관심 분야·구독 키워드·북마크·내 학교로 고른 글
   const FORYOU_CARDS = 4;
   const recoContext = () => Recommend.context({
-    items: state.items, fields: state.interests, keywords: state.subs || [], bookmarks: state.bookmarks, school: state.mySchool, grade: state.grade, today,
+    items: state.items, fields: state.interests, keywords: state.subs || [], bookmarks: state.bookmarks, school: state.mySchool, grade: state.grade, region: state.myRegion, today,
   });
 
   function fyCardHTML({ item: it, reasons }) {
@@ -351,8 +353,9 @@
     if (isSchool(s)) parts.push(`<b>내 학교: ${esc(s)}</b>`);
     else if (s === 'other') parts.push('<b>내 학교: 목록에 없음</b>');
     if (state.grade) parts.push(`<b>${esc(gradeLabel(state.grade))}</b>`);
+    if (state.myRegion) parts.push(`<b>지역: ${esc(state.myRegion)}</b>`);
     if (state.interests.length) parts.push(`<b>관심 분야: ${state.interests.map((f) => FIELD[f].label).join('·')}</b>`);
-    const text = parts.length ? parts.join(' · ') : '오른쪽 위 내 설정에서 학교·학년·관심 분야를 정하면 맞춤 글을 모아 볼 수 있어요';
+    const text = parts.length ? parts.join(' · ') : '오른쪽 위 내 설정에서 학교·학년·지역·관심 분야를 정하면 맞춤 글을 모아 볼 수 있어요';
     const msg = state.schoolMsg ? ` <span class="school-msg">${esc(state.schoolMsg)}</span>` : '';
     const date = state.view === 'all' ? `<span class="today">${todayText}</span> · ` : '';
     $('schoolLine').innerHTML = `${date}${text}${msg}`; // 설정은 오른쪽 위 "내 설정" 버튼으로 엶
@@ -428,7 +431,7 @@
 
   // 서버(/me/profile)에 보낼 내 설정. 학교 DM은 서버 값을 불러온 뒤에만 보냅니다 (모를 때 보내면 꺼 버릴 수 있어서).
   function profileBody(school, requested) {
-    const body = { school: school || null, requestedSchool: requested || null, fields: state.interests, grade: state.grade || '' };
+    const body = { school: school || null, requestedSchool: requested || null, fields: state.interests, grade: state.grade || '', region: state.myRegion || '' };
     if (state.schoolDm !== null) body.schoolDm = state.schoolDm;
     return body;
   }
@@ -445,31 +448,36 @@
         if (serverFields.length) { state.interests = Interests.set(serverFields); render(); }
         const serverGrade = MyGrade.clean(p.grade || '');
         if (serverGrade) { state.grade = MyGrade.set(serverGrade); render(); }
+        const serverRegion = MyRegion.clean(p.region || '');
+        if (serverRegion) { state.myRegion = MyRegion.set(serverRegion); render(); }
         state.schoolDm = Boolean(p.schoolDm);
         const uploadSchool = !p.school && local.school;
         const uploadFields = !serverFields.length && state.interests.length > 0;
         const uploadGrade = !serverGrade && Boolean(state.grade);
-        if (uploadSchool || uploadFields || uploadGrade) {
+        const uploadRegion = !serverRegion && Boolean(state.myRegion);
+        if (uploadSchool || uploadFields || uploadGrade || uploadRegion) {
           Api.saveProfile({
             school: p.school || local.school || null,
             requestedSchool: (p.school ? p.requestedSchool : local.requestedSchool) || null,
             fields: state.interests,
             grade: state.grade || '',
+            region: state.myRegion || '',
           }).catch(() => {});
-        } else if (!p.school && !state.interests.length && !state.grade && !local.asked) openSchool();
+        } else if (!p.school && !state.interests.length && !state.grade && !state.myRegion && !local.asked) openSchool();
       })
       .catch(() => { /* 서버에 못 가도 브라우저 설정으로 계속 */ });
   }
 
-  // ── 내 설정 창 (학교 + 학년 + 관심 분야 + 학교 공지 DM)
+  // ── 내 설정 창 (학교 + 학년 + 지역 + 관심 분야 + 학교 공지 DM)
   // 창 안에서 고른 값은 draft에 두었다가 "저장"을 눌러야 적용합니다.
-  const draft = { school: '', requested: '', fields: new Set(), grade: '', schoolDm: null };
+  const draft = { school: '', requested: '', fields: new Set(), grade: '', region: '', schoolDm: null };
 
   function openSchool() {
     const dialog = $('schoolDialog');
     if (dialog.open || $('authDialog').open) return;
     const cur = MySchool.get();
-    Object.assign(draft, { school: cur.school, requested: cur.requestedSchool, fields: new Set(state.interests), grade: state.grade, schoolDm: state.schoolDm });
+    Object.assign(draft, { school: cur.school, requested: cur.requestedSchool, fields: new Set(state.interests), grade: state.grade,
+      region: state.myRegion || SCHOOL_REGION[cur.school] || '', schoolDm: state.schoolDm }); // 지역을 안 정했으면 학교 지역을 미리 골라 둠
     renderSettings();
     dialog.showModal();
     const picked = dialog.querySelector('.school-option[aria-pressed="true"]') || dialog.querySelector('.school-option');
@@ -479,7 +487,7 @@
   function renderSettings(focus) {
     const dialog = $('schoolDialog');
     const saved = MySchool.get();
-    const hasSettings = Boolean(saved.school) || state.interests.length > 0 || Boolean(state.grade);
+    const hasSettings = Boolean(saved.school) || state.interests.length > 0 || Boolean(state.grade) || Boolean(state.myRegion);
     // 수집을 멈춘 학교(data.js의 PAUSED_SCHOOLS)는 고를 수는 있지만 새 공지가 없다고 알려 줌
     const paused = (s) => (window.PAUSED_SCHOOLS || []).includes(s) ? '<span class="school-note">새 공지 수집 중단</span>' : '';
     const schoolBtn = (s, label) =>
@@ -496,6 +504,11 @@
       <h3 class="settings-label">학년</h3>
       <div class="chips" role="group" aria-label="학년">${GRADES.map((g) =>
         `<button type="button" class="chip" data-pick-grade="${g.id}" aria-pressed="${draft.grade === g.id}">${g.label}</button>`).join('')}</div>
+      <h3 class="settings-label"><label for="regionSelect">지역</label> <span>가까운 오프라인 행사·채용을 먼저 보여 드려요</span></h3>
+      <select id="regionSelect" class="settings-select" data-pick-region>
+        <option value="">정하지 않음</option>${REGIONS.map((r) =>
+          `<option value="${r}"${draft.region === r ? ' selected' : ''}>${r}${r === SCHOOL_REGION[draft.school] ? ' (내 학교)' : ''}</option>`).join('')}
+      </select>
       <h3 class="settings-label">관심 분야 <span>여러 개 고를 수 있어요</span></h3>
       <div class="chips" role="group" aria-label="관심 분야">${FIELDS.map((f) =>
         `<button type="button" class="chip" data-pick-field="${f.id}" aria-pressed="${draft.fields.has(f.id)}">${f.label}</button>`).join('')}</div>
@@ -523,9 +536,10 @@
   }
 
   // grade·schoolDm을 넘기지 않으면 지금 값을 그대로 둡니다. schoolDm이 null이면(서버 값을 모름) 서버에 보내지 않음
-  function applySettings(school, requested, fields, grade = state.grade, schoolDm = state.schoolDm) {
+  function applySettings(school, requested, fields, grade = state.grade, schoolDm = state.schoolDm, region = state.myRegion) {
     state.interests = Interests.set(fields);
     state.grade = MyGrade.set(grade);
+    state.myRegion = MyRegion.set(region);
     if (schoolDm !== null) state.schoolDm = isSchool(school) && Boolean(schoolDm);
     applySchool(school, requested); // 화면을 다시 그리고 서버에도 저장
   }
@@ -694,7 +708,10 @@
     const pickSchool = e.target.closest('[data-pick-school]');
     if (pickSchool) {
       const s = pickSchool.dataset.pickSchool;
+      const before = draft.school;
       draft.school = draft.school === s ? '' : s; // 한 번 더 누르면 선택 해제
+      // 지역을 안 정했거나 예전 학교 지역 그대로면 새 학교 지역으로 채움 (직접 고른 지역은 그대로)
+      if (!draft.region || draft.region === SCHOOL_REGION[before]) draft.region = SCHOOL_REGION[draft.school] || '';
       renderSettings(draft.school === 'other' ? '[data-requested]' : `[data-pick-school="${s}"]`);
       return;
     }
@@ -714,10 +731,10 @@
     }
     if (e.target.closest('[data-settings-save]')) {
       $('schoolDialog').close();
-      applySettings(draft.school, draft.school === 'other' ? draft.requested.trim() : '', [...draft.fields], draft.grade, draft.schoolDm);
+      applySettings(draft.school, draft.school === 'other' ? draft.requested.trim() : '', [...draft.fields], draft.grade, draft.schoolDm, draft.region);
       return;
     }
-    if (e.target.closest('[data-settings-clear]')) { $('schoolDialog').close(); applySettings('', '', [], '', false); return; }
+    if (e.target.closest('[data-settings-clear]')) { $('schoolDialog').close(); applySettings('', '', [], '', false, ''); return; }
     if (e.target.closest('[data-school-close]')) { $('schoolDialog').close(); return; }
     if (e.target.closest('[data-open-login]')) { openAuth(); return; }
     if (e.target.closest('[data-login-discord]')) {
@@ -756,7 +773,10 @@
   });
   $('search').addEventListener('input', (e) => { state.q = e.target.value; renderList(); });
   $('schoolDialog').addEventListener('input', (e) => { if (e.target.matches('[data-requested]')) draft.requested = e.target.value; });
-  $('schoolDialog').addEventListener('change', (e) => { if (e.target.matches('[data-school-dm]')) draft.schoolDm = e.target.checked; });
+  $('schoolDialog').addEventListener('change', (e) => {
+    if (e.target.matches('[data-school-dm]')) draft.schoolDm = e.target.checked;
+    if (e.target.matches('[data-pick-region]')) draft.region = e.target.value;
+  });
   // 학교 이름 칸에서 Enter를 누르면 저장 버튼과 같게
   $('schoolDialog').addEventListener('keydown', (e) => {
     if (e.key !== 'Enter' || !e.target.matches('[data-requested]') || e.isComposing) return; // 한글 조합 중 Enter는 무시
