@@ -93,3 +93,12 @@ def test_topics_and_grades_documented_and_prompted():
         assert f"{topic}:" in summarize.SYSTEM_PROMPT, f"프롬프트에 {topic} 기준이 없음"
     api = re.search(r"^GRADES\s*=\s*\[([^\]]*)\]", read("api/src/user_profile.py"), re.M)
     assert re.findall(r'"(\w+)"', api[1]) == GRADES
+
+
+def test_regions_match_web_and_profile_api():
+    """지역 목록: 크롤러(Item의 regions), 웹, 서버(/me/profile 검사)가 같은지."""
+    from common.item import REGIONS
+    web = re.search(r"window\.REGIONS\s*=\s*\[([^\]]*)\]", read("web/js/data.js"))
+    assert re.findall(r"'([^']+)'", web[1]) == REGIONS
+    api = re.search(r"^REGIONS\s*=\s*\[([^\]]*)\]", read("api/src/user_profile.py"), re.M | re.S)
+    assert re.findall(r'"([^"]+)"', api[1]) == REGIONS

@@ -8,6 +8,8 @@
 //   내 학교 공지                          +2
 //   학년에 맞는 글 (GRADE_POINTS)           -3 ~ +3  예: 1학년에게 신입 채용 -3, 공모전 +2
 //   내 학년이 대상으로 적힌 학교 공지       +2
+//   내 지역에서 열리는 행사·내 지역 근무 채용  +2 (온라인 대회는 지역과 상관없음)
+//   다른 지역 오프라인 행사·채용             -1 (이유에 안 보임)
 //   마감 3일 이내 +3, 7일 이내 +2
 //   최근 3일 안에 올라온 글                +1
 //
@@ -15,7 +17,7 @@
 // 합계가 MIN_SCORE 이상이어야 합니다. 학년 점수가 빼는 쪽이면 이유에 보이지 않고 합계만 줄입니다.
 // 마감이 지난 글, 이미 북마크한 글, 다른 학교 공지, 대상 학년이 적혀 있는데 내 학년이 아닌 학교 공지는 뺍니다.
 (function () {
-  const POINTS = { field: 3, keyword: 4, like: 1, likeMax: 2, school: 2, soon3: 3, soon7: 2, fresh: 1, myGrade: 2 };
+  const POINTS = { field: 3, keyword: 4, like: 1, likeMax: 2, school: 2, soon3: 3, soon7: 2, fresh: 1, myGrade: 2, near: 2, far: -1 };
   // 학년별 점수. 열 순서: [1·2학년, 3학년, 4학년, 졸업생·취준생]
   //   채용·대회는 "카테고리/종류", 학교 공지는 AI가 붙인 주제(topic)로 찾습니다. 없는 종류는 0점.
   const GRADE_POINTS = {
@@ -74,6 +76,26 @@
     },
   };
 
+  // 지역(시·도)도 같은 방식으로 저장합니다. 없으면 ''.
+  window.MyRegion = {
+    KEY: 'csradar.region',
+    clean(r) { return (window.REGIONS || []).includes(r) ? r : ''; },
+    get() { try { return this.clean(localStorage.getItem(this.KEY) || ''); } catch { return ''; } },
+    set(r) {
+      const clean = this.clean(r);
+      try { clean ? localStorage.setItem(this.KEY, clean) : localStorage.removeItem(this.KEY); } catch { /* 저장 불가 환경 */ }
+      return clean;
+    },
+  };
+
+  // 지역 점수: 글에 지역(regions)이 있고 온라인 대회가 아닐 때만. 같은 지역 +2, 다른 지역의 오프라인 행사·채용 -1
+  function regionPoints(it, region) {
+    const regions = Array.isArray(it.regions) ? it.regions : [];
+    if (!region || !regions.length || it.venue === 'online') return 0;
+    if (regions.includes(region)) return POINTS.near;
+    return it.venue === 'offline' || it.category === 'jobs' ? POINTS.far : 0;
+  }
+
   // 북마크한 글에서 2개 이상에 나온 분야와 종류(해커톤, 인턴 등). 학교 이름은 내 학교 점수가 따로 있어서 뺍니다.
   function likesOf(items, bookmarks) {
     const fields = {}, subtypes = {};
@@ -87,8 +109,8 @@
 
   // 점수 계산에 쓸 정보를 한 번 모아 둡니다.
   //   items: 모든 글, fields: 관심 분야 id 배열, keywords: 구독 키워드 배열,
-  //   bookmarks: 북마크한 글 id Set, school: 학교 이름 | 'other' | '', grade: 학년 id | '', today: Date
-  function context({ items = [], fields = [], keywords = [], bookmarks = new Set(), school = '', grade = '', today = new Date() }) {
+  //   bookmarks: 북마크한 글 id Set, school: 학교 이름 | 'other' | '', grade: 학년 id | '', region: 시·도 | '', today: Date
+  function context({ items = [], fields = [], keywords = [], bookmarks = new Set(), school = '', grade = '', region = '', today = new Date() }) {
     return {
       fields: new Set(fields),
       keywords: keywords.map((k) => String(k).trim()).filter(Boolean),
@@ -96,6 +118,7 @@
       likes: likesOf(items, bookmarks),
       school,
       grade,
+      region,
       today: startOfDay(today),
     };
   }
@@ -134,13 +157,15 @@
     if (gp > 0) add(`${gradeLabel(ctx.grade)}에게 추천`, gp, true);
 
     if (it.category === 'univ' && ctx.school && it.subtype === ctx.school) add('내 학교', POINTS.school, false);
+    const rp = regionPoints(it, ctx.region);
+    if (rp > 0) add(`내 지역(${ctx.region})`, rp, false);
     if (dl !== null && dl <= 3) add(dl === 0 ? '오늘 마감' : `마감 D-${dl}`, POINTS.soon3, false);
     else if (dl !== null && dl <= 7) add(`마감 D-${dl}`, POINTS.soon7, false);
     if (it.date && -daysFrom(ctx.today, it.date) <= 2) add('새 글', POINTS.fresh, false);
 
-    const total = reasons.reduce((s, r) => s + r.points, 0) + Math.min(gp, 0);   // 빼는 학년 점수는 이유에 안 보임
+    const total = reasons.reduce((s, r) => s + r.points, 0) + Math.min(gp, 0) + Math.min(rp, 0); // 빼는 점수는 이유에 안 보임
     if (!personal || total < MIN_SCORE) return null;
-    reasons.sort((a, b) => b.points - a.points); // 같은 점수면 넣은 순서(분야 → 키워드 → 북마크 → 학년 → 학교 → 마감 → 새 글)
+    reasons.sort((a, b) => b.points - a.points); // 같은 점수면 넣은 순서(분야 → 키워드 → 북마크 → 학년 → 학교 → 지역 → 마감 → 새 글)
     return { score: total, reasons };
   }
 
