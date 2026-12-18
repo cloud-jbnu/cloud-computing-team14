@@ -8,7 +8,8 @@
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const CAT = Object.fromEntries(CATEGORIES.map((c) => [c.id, c]));
   const HISTORY = 6; // 서버에 같이 보낼 앞선 대화 수 (api/src/chat.py의 MAX_HISTORY와 같게)
-  const SUGGESTIONS = ['이번 주에 마감하는 대회 알려줘', 'AI 분야 신입 채용 있어?', '장학금 관련 학교 공지 찾아줘'];
+  // 첫 번째는 서버가 내 설정(학교·학년·지역·관심 분야·구독 키워드)을 읽어 골라 주는 질문
+  const SUGGESTIONS = ['내 설정에 맞는 글 추천해줘', '이번 주에 마감하는 대회 알려줘', '장학금 관련 학교 공지 찾아줘'];
 
   const messages = []; // { role: 'user' | 'model', text, items?, error? }
   let busy = false;

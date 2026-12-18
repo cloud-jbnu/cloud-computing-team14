@@ -1,12 +1,15 @@
 """POST /chat — 수집한 글을 찾아 주는 챗봇 (Gemini). 로그인한 사용자만 씁니다.
 
   요청  {"message": "이번 주 마감인 AI 해커톤 있어?", "history": [{"role": "user"|"model", "text": "..."}], "school": "전북대"}
-        school(선택)은 웹의 "내 학교" 설정. 학교를 말하지 않은 학교 공지 질문에서 그 학교 글을 고릅니다.
+        school(선택)은 웹의 "내 학교" 설정. 서버에 저장된 내 설정(/me/profile)에 학교가 없을 때만 씁니다.
   응답  {"answer": "...", "items": [Item, ...], "web": null | {...}, "notice": null | "...", "remaining": 오늘 남은 질문 수}
         web = {"answer": "...", "sources": [{"title", "url"}], "suggestionsHtml": "..."}  (웹 검색을 했을 때만)
 
 흐름
   1. 사용자마다 하루 DAILY_LIMIT번까지만 질문을 받습니다 (ChatUsageTable, 날짜가 지나면 DynamoDB가 지움).
+     로그인한 사용자의 내 설정(ProfilesTable: 학교·학년·지역·관심 분야)과 구독 키워드(SubscriptionsTable, 디스코드 사용자만)를
+     읽어 "질문한 학생 정보"로 모델에 알려 줍니다 (load_me). "나한테 맞는 거 추천해 줘" 같은 질문에서 이 정보로 글을 고릅니다.
+     못 읽으면 학생 정보 없이 답합니다.
   2. ItemsTable에서 카테고리마다 최신 글을 가져와, 마감이 지난 글을 빼고 짧은 목록으로 만듭니다.
      몇 분 동안은 Lambda 메모리에 두고 다시 씁니다.
   3. 목록과 질문을 Gemini에 보내 {"answer", "item_ids", "need_web_search"} 형식(JSON 스키마)으로 답을 받습니다.
@@ -29,7 +32,9 @@ import urllib.request
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
+from claims import discord_id
 from schools import SCHOOLS
+from user_profile import FIELDS, GRADES, REGIONS
 
 API = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 DEFAULT_MODEL = "gemini-flash-lite-latest"
@@ -48,15 +53,34 @@ SEARCH_PER_USER = 5      # 기본값: 사용자 한 명이 하루에 쓸 수 있
 SEARCH_PER_DAY = 100     # 기본값: 사이트 전체가 하루에 쓸 수 있는 웹 검색 수
 BUDGET = 27              # 요청 하나에 쓸 수 있는 시간(초). HTTP API는 30초가 지나면 끊습니다
 SEARCH_MIN_TIME = 8      # 남은 시간이 이보다 적으면 웹 검색을 하지 않음
+MAX_KEYWORDS = 20        # 학생 정보에 넣을 구독 키워드 수
+
+# 학생 정보를 모델에 알려 줄 때 쓰는 이름 (web/js/data.js의 FIELDS·GRADES와 같은 이름)
+FIELD_LABELS = {"backend": "백엔드", "frontend": "프론트엔드", "ai": "AI", "data": "데이터", "cloud": "클라우드",
+                "network": "네트워크", "security": "보안", "mobile": "모바일"}
+GRADE_LABELS = {"1": "1학년", "2": "2학년", "3": "3학년", "4": "4학년", "graduate": "졸업생·취준생"}
+
+PERSONAL_RULES = """학생 정보 쓰는 법
+- "나한테 맞는", "추천해 줘", "뭐 하면 좋을까"처럼 학생에게 맞춰 달라는 질문이나, 조건을 말하지 않은 질문에서 글을 고를 때 쓴다.
+  질문에 분명한 조건(학교·분야·지역·종류)이 있으면 학생 정보보다 질문을 따른다. 위에 있는 정보만 쓴다.
+- 학교: 학생 학교를 알면 학교 공지(univ)는 그 학교 글만 고른다. 다른 학교 공지는 질문에서 그 학교를 말했을 때만 고른다.
+- 학년: 1·2학년이면 공모전·해커톤과 대외활동·행사 공지를 먼저 고른다. 질문이 채용을 묻지 않았으면 jobs(채용) 글은 하나도 고르지 않는다.
+  3학년이면 인턴과 공모전을, 4학년과 졸업생·취준생이면 신입·채용연계·인턴과 취업·진로 공지를 먼저 고른다.
+  학교 공지에 grades(대상 학년)가 있는데 학생 학년이 거기 없으면 고르지 않는다 (1~4는 학년, graduate는 졸업생).
+- 지역: 오프라인 행사와 채용은 regions에 학생 지역이 있는 글을 먼저 고른다. venue가 online인 대회는 지역과 상관없다.
+- 관심 분야·키워드: fields나 제목·요약이 학생의 관심 분야·키워드와 맞는 글을 먼저 고른다.
+- 학생 정보로 골랐으면 answer에 "2학년이시고 AI에 관심 있으셔서"처럼 이유를 짧게 밝힌다."""
 
 SYSTEM_PROMPT = """너는 "컴퍼스"의 안내 챗봇이다. 컴퓨터 전공 대학생이 대학 공지, 공모전·대회, 채용, 테크 트렌드 글을 찾도록 돕는다.
 오늘 날짜(한국 시간)는 {today}이다.
 
 입력의 "글 목록"은 JSON 배열이고 각 원소는 글 하나다.
   id, category(univ 대학 소식 / contest 공모전·대회 / jobs 취업·인턴 / tech 테크 트렌드), subtype(학교·대회 종류·채용 형태 등),
-  source(출처), title(제목), date(게시일), deadline(마감일, 있을 때만), fields(분야 태그), summary(AI 요약, 있을 때만)
+  source(출처), title(제목), date(게시일), deadline(마감일, 있을 때만), fields(분야 태그), summary(AI 요약, 있을 때만),
+  topic(학교 공지 주제: academic 학사 / scholarship 장학 / career 취업·진로 / event 행사·특강 / activity 대외활동),
+  grades(학교 공지 대상 학년, 있을 때만), regions(행사 장소·근무지 시·도), venue(대회 진행 방식 online/offline/hybrid)
 글 목록에 있는 학교는 {schools}뿐이다.
-{my_school}
+{student}
 
 규칙
 - 글 목록에 있는 내용만으로 답한다. 목록에 없는 대회·공고·날짜·조건을 지어내지 않는다.
@@ -270,6 +294,10 @@ def compact(item):
         "deadline": item.get("deadline"),
         "fields": item.get("fields") or None,
         "summary": " ".join(item["summary"])[:200] if isinstance(item.get("summary"), list) and item["summary"] else None,
+        "topic": item.get("topic"),
+        "grades": item.get("grades") or None,
+        "regions": item.get("regions") or None,
+        "venue": item.get("venue"),
     }
     return {k: v for k, v in row.items() if v}
 
@@ -341,13 +369,70 @@ def clean_school(raw):
     return raw if raw in SCHOOLS else None
 
 
-def build_payload(message, history, items, today, school=None):
+def clean_me(raw):
+    """학생 정보 {"school", "grade", "region", "fields", "keywords"} 중 쓸 수 있는 값만."""
+    raw = raw if isinstance(raw, dict) else {}
+    me = {}
+    if raw.get("school") in SCHOOLS:
+        me["school"] = raw["school"]
+    if raw.get("grade") in GRADES:
+        me["grade"] = raw["grade"]
+    if raw.get("region") in REGIONS:
+        me["region"] = raw["region"]
+    fields = [f for f in FIELDS if f in (raw.get("fields") or [])]
+    if fields:
+        me["fields"] = fields
+    keywords = [k.strip()[:30] for k in raw.get("keywords") or [] if isinstance(k, str) and k.strip()][:MAX_KEYWORDS]
+    if keywords:
+        me["keywords"] = keywords
+    return me
+
+
+def load_me(db, uid, discord=None):
+    """로그인한 사용자의 내 설정과 구독 키워드. 테이블을 못 읽으면 그 부분은 빼고 돌려줍니다."""
+    raw = {}
+    if os.environ.get("PROFILES_TABLE"):
+        try:
+            raw.update(db.Table(os.environ["PROFILES_TABLE"]).get_item(Key={"userId": uid}).get("Item") or {})
+        except Exception as e:
+            print(f"내 설정 읽기 실패: {type(e).__name__}: {e}")
+    if discord and os.environ.get("SUBSCRIPTIONS_TABLE"):  # 구독은 디스코드 사용자만 (키가 디스코드 ID)
+        try:
+            from boto3.dynamodb.conditions import Key
+            res = db.Table(os.environ["SUBSCRIPTIONS_TABLE"]).query(KeyConditionExpression=Key("userId").eq(discord))
+            raw["keywords"] = sorted(row["keyword"] for row in res["Items"])
+        except Exception as e:
+            print(f"구독 키워드 읽기 실패: {type(e).__name__}: {e}")
+    return clean_me(raw)
+
+
+def student_info(me):
+    """시스템 프롬프트에 넣을 "질문한 학생" 부분."""
+    me = me or {}
+    lines = [my_school_line(me.get("school"))]
+    known = []
+    if me.get("grade"):
+        known.append(f"학년 {GRADE_LABELS[me['grade']]}")
+    if me.get("region"):
+        known.append(f"사는 지역 {me['region']}")
+    if me.get("fields"):
+        known.append("관심 분야 " + ", ".join(FIELD_LABELS[f] for f in me["fields"]))
+    if me.get("keywords"):
+        known.append("알림 받는 키워드 " + ", ".join(me["keywords"]))
+    if known:
+        lines.append("질문한 학생 정보: " + " / ".join(known))
+        lines.append(PERSONAL_RULES)
+    return "\n".join(lines)
+
+
+def build_payload(message, history, items, today, school=None, me=None):
     catalog = json.dumps([compact(it) for it in items], ensure_ascii=False, default=_json_default)
     contents = _history_contents(history)
     contents.append({"role": "user", "parts": [{"text": f"글 목록:\n{catalog}\n\n질문: {message}"}]})
+    student = student_info({**(me or {}), "school": school})
     return {
         "systemInstruction": {"parts": [{"text": SYSTEM_PROMPT.format(
-            today=today, schools="·".join(SCHOOLS), my_school=my_school_line(school))}]},
+            today=today, schools="·".join(SCHOOLS), student=student)}]},
         "contents": contents,
         "generationConfig": {
             "temperature": 0.3,
@@ -369,11 +454,11 @@ def parse_answer(data):
     return result
 
 
-def answer(message, history, items, api_key, model, today=None, post=None, timeout=20, retry=True, school=None):
+def answer(message, history, items, api_key, model, today=None, post=None, timeout=20, retry=True, school=None, me=None):
     """모아 둔 글로 답합니다. {"answer", "items", "need_web_search"}"""
     today = today or today_kst()
     candidates = open_items(items, today)
-    data = call_gemini(build_payload(message, history, candidates, today, school), api_key, model, post, timeout, retry)
+    data = call_gemini(build_payload(message, history, candidates, today, school, me), api_key, model, post, timeout, retry)
     result = parse_answer(data)
     return {
         "answer": result["answer"].strip(),
@@ -454,10 +539,12 @@ def lambda_handler(event, context):
         return _response(429, {"message": f"오늘은 질문을 {DAILY_LIMIT}번까지 할 수 있어요. 내일 다시 물어봐 주세요."})
 
     model = os.environ.get("GEMINI_MODEL") or DEFAULT_MODEL
+    me = load_me(db, uid, discord_id(event))
+    school = me.get("school") or school   # 서버에 저장된 학교가 먼저, 없으면 웹이 보낸 학교
     try:
         items = load_items(db.Table(os.environ["ITEMS_TABLE"]))
         result = answer(message, history, items, api_key, model, today,
-                        timeout=min(15, left()), retry=left() > 20, school=school)
+                        timeout=min(15, left()), retry=left() > 20, school=school, me=me)
     except ChatError as e:
         print(f"챗봇 응답 실패: {e}")
         return _response(502, {"message": "답을 만들지 못했어요. 잠시 후 다시 물어봐 주세요."})
