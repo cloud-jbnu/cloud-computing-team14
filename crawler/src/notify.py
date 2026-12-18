@@ -1,13 +1,15 @@
 """새 글 디스코드 DM 알림.
 
-crawler가 새로 저장한 글을 받아, 키워드를 구독한 사용자에게 DM을 보냅니다.
+crawler가 새로 저장한 글을 받아, 키워드를 구독한 사용자와 내 학교 공지 DM을 켠 사용자에게 DM을 보냅니다.
 봇이 디스코드에 계속 접속해 있을 필요 없이 REST API만 씁니다.
 
   1. 구독 테이블(SUBSCRIPTIONS_TABLE)을 읽어 키워드 → 사용자 목록을 만듭니다.
   2. 새 글의 제목·출처·구분(subtype)에 키워드가 들어 있으면 (대소문자 무시) 그 사용자에게 보낼 글로 모읍니다.
   3. 웹에서 "내 학교"를 정한 사용자(PROFILES_TABLE에 discordId가 있는 줄)는 학교 공지 중 내 학교 글만 받습니다.
      학교를 정하지 않은 사용자는 예전처럼 모든 학교 공지를 받습니다.
-  4. 사용자마다 DM 한 통으로 묶어 보냅니다.
+  4. "내 학교 새 공지 DM 받기"(schoolDm)를 켠 사용자에게는 키워드와 상관없이 내 학교 새 공지를 더합니다.
+     학년(grade)을 정했으면 대상 학년(Item의 grades)이 분명히 다른 공지는 뺍니다. grades가 비어 있으면 모든 학년 대상입니다.
+  5. 사용자마다 DM 한 통으로 묶어 보냅니다. 같은 글이 키워드와 내 학교로 두 번 걸려도 한 번만 넣습니다.
 
 주의
   - 봇과 같은 서버에 있는 사용자에게만 DM을 보낼 수 있습니다. 못 보내면 로그만 남기고 넘어갑니다.
@@ -43,17 +45,24 @@ def load_subscriptions(table):
         kwargs["ExclusiveStartKey"] = res["LastEvaluatedKey"]
 
 
-def load_schools(table):
-    """{디스코드 사용자 ID: 내 학교} — 웹에서 학교를 정한 디스코드 사용자만. "other"(목록에 없는 학교)도 그대로 둡니다."""
-    schools, kwargs = {}, {"ProjectionExpression": "discordId, school"}
+def load_profiles(table):
+    """{디스코드 사용자 ID: {"school", "schoolDm", "grade"}} — 웹에서 내 설정을 저장한 디스코드 사용자만."""
+    profiles, kwargs = {}, {"ProjectionExpression": "discordId, school, schoolDm, grade"}
     while True:
         res = table.scan(**kwargs)
         for row in res["Items"]:
-            if row.get("discordId") and row.get("school"):
-                schools[str(row["discordId"])] = row["school"]
+            if row.get("discordId"):
+                profiles[str(row["discordId"])] = {
+                    "school": row.get("school"), "schoolDm": bool(row.get("schoolDm")), "grade": row.get("grade"),
+                }
         if "LastEvaluatedKey" not in res:
-            return schools
+            return profiles
         kwargs["ExclusiveStartKey"] = res["LastEvaluatedKey"]
+
+
+def schools_of(profiles):
+    """{디스코드 사용자 ID: 내 학교} — 학교를 정한 사용자만. "other"(목록에 없는 학교)도 그대로 둡니다."""
+    return {user: p["school"] for user, p in profiles.items() if p.get("school")}
 
 
 def only_my_school(targets, schools):
@@ -66,6 +75,40 @@ def only_my_school(targets, schools):
         if matches:
             result[user] = matches
     return result
+
+
+def for_my_grade(item, grade):
+    """대상 학년이 적힌 공지는 내 학년이 들어 있을 때만. 학년을 안 정했거나 대상이 없으면(모든 학년) 통과."""
+    grades = item.get("grades") or []
+    return not grade or not grades or grade in grades
+
+
+def school_targets(items, profiles):
+    """{사용자 ID: [(글, []), ...]} — schoolDm을 켠 사용자에게 보낼 내 학교 새 공지. 키워드 목록은 비워 둡니다."""
+    result = {}
+    for user, p in profiles.items():
+        if not p.get("schoolDm") or not p.get("school"):
+            continue
+        mine = [(it, []) for it in items
+                if it.get("category") == "univ" and it.get("subtype") == p["school"] and for_my_grade(it, p.get("grade"))]
+        if mine:
+            result[user] = mine
+    return result
+
+
+def merge(items, *target_maps):
+    """여러 {사용자: [(글, 키워드)]}를 합칩니다. 같은 글은 한 번만, 키워드는 모아서, 글 순서는 items 순서대로."""
+    order = {it["id"]: i for i, it in enumerate(items)}
+    merged = {}
+    for targets in target_maps:
+        for user, matches in targets.items():
+            mine = merged.setdefault(user, {})
+            for it, kws in matches:
+                if it["id"] in mine:
+                    mine[it["id"]] = (it, sorted(set(mine[it["id"]][1]) | set(kws)))
+                else:
+                    mine[it["id"]] = (it, list(kws))
+    return {user: sorted(m.values(), key=lambda pair: order.get(pair[0]["id"], len(order))) for user, m in merged.items()}
 
 
 def is_recent(item, today=None):
@@ -102,15 +145,22 @@ def _escape(text):
 
 
 def format_message(matches):
-    """matches = [(글, [키워드...]), ...] → DM 본문 한 통."""
-    text = f"🔔 구독 키워드에 맞는 새 글 {len(matches)}건"
+    """matches = [(글, [키워드...]), ...] → DM 본문 한 통. 키워드가 빈 글은 내 학교 공지 DM으로 온 글입니다."""
+    by_keyword = sum(1 for _, kws in matches if kws)
+    if by_keyword == len(matches):
+        text = f"🔔 구독 키워드에 맞는 새 글 {len(matches)}건"
+    elif by_keyword == 0:
+        text = f"🏫 내 학교 새 공지 {len(matches)}건"
+    else:
+        text = f"🔔 구독 키워드·내 학교 새 글 {len(matches)}건"
     shown = 0
     for item, kws in matches[:MAX_ITEMS_PER_DM]:
         label = CATEGORY_LABEL.get(item.get("category"), "")
         deadline = f" · 마감 {item['deadline']}" if item.get("deadline") else ""
+        why = f"키워드 `{', '.join(kws)}`" if kws else "내 학교 공지"
         block = (
             f"\n\n**[{_escape(item['title'])}](<{item['url']}>)**\n"  # <주소>: 미리보기 카드 끄기
-            f"{label} · {_escape(item['source'])}{deadline} · 키워드 `{', '.join(kws)}`"
+            f"{label} · {_escape(item['source'])}{deadline} · {why}"
         )
         if len(text) + len(block) > MAX_LENGTH - 40:  # 끝에 붙일 "외 N건" 자리 남기기
             break
@@ -167,15 +217,16 @@ def notify(new_items, table=None, token=None, session=None, profiles_table=None)
         import boto3
         table = boto3.resource("dynamodb").Table(os.environ["SUBSCRIPTIONS_TABLE"])
     targets = match(recent, load_subscriptions(table))
-    if targets and any(it.get("category") == "univ" for it in recent):
+    if any(it.get("category") == "univ" for it in recent):
         try:
             if profiles_table is None and os.environ.get("PROFILES_TABLE"):
                 import boto3
                 profiles_table = boto3.resource("dynamodb").Table(os.environ["PROFILES_TABLE"])
             if profiles_table is not None:
-                targets = only_my_school(targets, load_schools(profiles_table))
-        except Exception as e:  # 학교 설정을 못 읽으면 예전처럼 모두에게 보냄
-            print(f"내 학교 설정 읽기 실패: {e}")
+                profiles = load_profiles(profiles_table)
+                targets = merge(recent, only_my_school(targets, schools_of(profiles)), school_targets(recent, profiles))
+        except Exception as e:  # 내 설정을 못 읽으면 예전처럼 키워드 DM만, 학교 공지는 모두에게
+            print(f"내 설정 읽기 실패: {e}")
     stats["users"] = len(targets)
     if not targets:
         return stats

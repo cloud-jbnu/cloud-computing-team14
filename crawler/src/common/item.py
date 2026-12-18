@@ -14,6 +14,10 @@ KST = timezone(timedelta(hours=9))
 # 어긋나면 tests/test_constants.py가 실패합니다.
 CATEGORIES = ["univ", "contest", "jobs", "tech"]
 FIELDS = ["backend", "frontend", "ai", "data", "cloud", "network", "security", "mobile"]
+# 학교 공지(category가 univ)에 AI가 붙이는 주제(topic)와 대상 학년(grades). docs/api.md에도 있습니다.
+# 학년은 api/src/user_profile.py·web/js/data.js의 GRADES와 같은 값 ("graduate"는 졸업생·취준생).
+TOPICS = ["academic", "scholarship", "career", "event", "activity"]
+GRADES = ["1", "2", "3", "4", "graduate"]
 # 공지를 모으는 학교 (category가 univ인 글의 subtype). 학교 수집기(sources/univ_*.py)의 SCHOOL과 같아야 하고,
 # 웹(web/js/data.js의 SUBTYPES.univ)과 API(api/src/schools.py)에도 같은 목록이 있습니다.
 SCHOOLS = ["전북대", "충북대", "경북대", "부산대", "서울대", "강원대", "경상국립대"]
