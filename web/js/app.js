@@ -8,7 +8,7 @@
     contest: '해커톤, 공모전, 경진대회, CTF',
     jobs: '인턴, 신입 공채, 채용연계형 프로그램',
     tech: 'GitHub 트렌딩, 최신 기술, 개발 이슈',
-    saved: '북마크한 글을 모아 봐요. 이 브라우저에만 저장돼요.',
+    saved: '북마크한 글을 모아 봐요. 로그인하면 다른 기기에서도 보이고, 디스코드로 로그인하면 마감 3일 전·1일 전에 DM으로 알려 드려요.',
     foryou: '관심 분야·구독 키워드·북마크·학년·내 학교로 골라 잘 맞는 순서로 보여 줘요. 북마크한 글과 마감이 지난 글은 빠져요.',
   };
   const SUBTYPE_LABEL = { univ: '학교', contest: '종류', jobs: '형태', tech: '구분' };
@@ -23,6 +23,7 @@
     q: '',
     sort: 'latest',
     bookmarks: Bookmarks.all(),
+    bookmarksSynced: false, // 로그인 후 서버 북마크와 맞췄는지 (맞춘 뒤부터 누를 때마다 서버에도 저장)
     user: null,           // 로그인한 사용자 { name, method: 'discord' | 'email' }
     subs: null,           // 구독 키워드 목록 (불러오기 전에는 null)
     authMsg: '',          // 로그인·구독 관련 안내/오류 문구
@@ -413,7 +414,25 @@
   }
 
   // 로그인 상태가 바뀌었음을 다른 화면(챗봇 등)에 알립니다.
-  function authChanged() { window.dispatchEvent(new Event('csradar:auth')); syncSchool(); }
+  function authChanged() { window.dispatchEvent(new Event('csradar:auth')); syncSchool(); syncBookmarks(); }
+
+  // ── 북마크 서버 저장 (bookmarks.js)
+  function syncBookmarks() {
+    state.bookmarksSynced = false;
+    if (!state.user || !Auth.configured) return;
+    BookmarkSync.sync()
+      .then((set) => { state.bookmarks = set; state.bookmarksSynced = true; renderTabs(); renderRecommendations(); })
+      .catch(() => { /* 서버에 못 가도 브라우저 북마크로 계속 */ });
+  }
+
+  function toggleBookmark(id) {
+    const adding = !state.bookmarks.has(id);
+    state.bookmarks = Bookmarks.toggle(id);
+    renderTabs(); renderRecommendations();
+    if (!state.bookmarksSynced || !state.user) return;
+    (adding ? BookmarkSync.add([id]) : BookmarkSync.remove(id))
+      .catch(() => { state.schoolMsg = '북마크를 서버에 저장하지 못했어요. 이 브라우저에는 저장됐어요.'; renderSchoolLine(); });
+  }
 
   // ── 내 학교
   // 브라우저에 저장하고, 로그인했으면 서버(/me/profile)에도 저장합니다.
@@ -701,7 +720,7 @@
     const field = e.target.closest('[data-field]');
     if (field) { const f = field.dataset.field; state.fields.has(f) ? state.fields.delete(f) : state.fields.add(f); renderFilters(); renderList(); return; }
     const bm = e.target.closest('[data-bm]');
-    if (bm) { state.bookmarks = Bookmarks.toggle(bm.dataset.bm); renderTabs(); renderRecommendations(); return; }
+    if (bm) { toggleBookmark(bm.dataset.bm); return; }
     const quick = e.target.closest('[data-quick-field]');
     if (quick) { const s = MySchool.get(); applySettings(s.school, s.requestedSchool, [...state.interests, quick.dataset.quickField]); return; }
     if (e.target.closest('[data-open-school]')) { openSchool(); return; }
@@ -757,6 +776,8 @@
     }
     if (e.target.closest('[data-logout]')) {
       state.schoolDm = null; // 서버 설정이라 로그아웃하면 모름으로
+      const cleared = BookmarkSync.forget(); // 서버에 있는 북마크는 이 브라우저에서 지움
+      if (cleared) { state.bookmarks = cleared; state.bookmarksSynced = false; renderTabs(); }
       if (!Auth.logout()) { state.user = null; state.subs = null; state.authMsg = ''; renderAuth(); renderRecommendations(); authChanged(); } // 이메일 로그인은 이 자리에서 로그아웃
       return;
     }

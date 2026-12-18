@@ -234,7 +234,8 @@ def test_template_matches_code():
     """template.yaml의 Lambda마다 CodeUri·Handler가 실제 파일·함수를 가리키고, 묶음에 넣을 패키지 목록이 있다."""
     template = harness.load_template()
     functions = {name: r["Properties"] for name, r in template["Resources"].items() if r["Type"] == "AWS::Serverless::Function"}
-    assert set(functions) == {"CrawlerFunction", "ItemsApiFunction", "MeApiFunction", "ProfileApiFunction", "ChatApiFunction", "BotFunction"}
+    assert set(functions) == {"CrawlerFunction", "ItemsApiFunction", "MeApiFunction", "ProfileApiFunction", "ChatApiFunction",
+                              "BookmarksApiFunction", "BotFunction"}
     for name, props in functions.items():
         code = (harness.TEMPLATE.parent / props["CodeUri"]).resolve()
         module, function = props["Handler"].split(".")
@@ -249,3 +250,32 @@ def test_template_matches_code():
     assert (event["Path"], event["Method"]) == ("/discord/interactions", "POST") and "Auth" not in event
     assert template["Outputs"]["DiscordInteractionsUrl"]["Value"]["Sub"].endswith(event["Path"])
     assert "PyNaCl" in (Path(harness.ROOT) / "bot" / "src" / "requirements.txt").read_text(encoding="utf-8")
+
+
+def test_bookmark_deadline_reminders(stack, monkeypatch):
+    """웹에서 북마크 → 하루 한 번 실행에서 마감 D-3·D-1 글만 디스코드 사용자에게 DM."""
+    handler, discord = stack.lambdas["handler"], stack.discord
+    day = lambda n: (datetime.now(KST) + timedelta(days=n)).strftime("%Y-%m-%d")
+    site = Site(
+        item("devevent-1", "contest", "해커톤", "겨울 해커톤", deadline=day(3)),
+        item("devevent-2", "contest", "공모전", "앱 공모전", deadline=day(1)),
+        item("devevent-3", "contest", "CTF", "보안 CTF", deadline=day(2)),
+    )
+    monkeypatch.setattr(handler, "SOURCES", [site])
+    stack.crawl()
+
+    status, res = stack.web("PUT", "/me/bookmarks", discord_user=MINSU,
+                            body={"ids": ["devevent-1", "devevent-2", "devevent-3", "없는-글"]})
+    assert status == 200 and res["ids"] == ["devevent-1", "devevent-2", "devevent-3"]   # 저장 안 된 글은 건너뜀
+    stack.web("PUT", "/me/bookmarks", email_user="me@example.com", body={"ids": ["devevent-2"]})
+    stack.web("PUT", "/me/bookmarks", discord_user=BLOCKED, body={"ids": ["devevent-2"]})
+    assert stack.web("GET", "/me/bookmarks", email_user="me@example.com")[1]["ids"] == ["devevent-2"]
+    assert stack.web("DELETE", "/me/bookmarks", discord_user=BLOCKED, query={"id": "devevent-2"})[1]["ids"] == []
+
+    discord.dms.clear()
+    assert stack.daily() == {"users": 1, "sent": 1, "failed": 0}       # 이메일 사용자는 DM을 못 받고, BLOCKED는 지웠음
+    (user, message), = discord.dms
+    assert user == MINSU
+    assert "앱 공모전" in message["content"] and "겨울 해커톤" in message["content"] and "보안 CTF" not in message["content"]
+    assert message["content"].index("앱 공모전") < message["content"].index("겨울 해커톤")   # 마감 가까운 순
+    assert discord.violations == []
