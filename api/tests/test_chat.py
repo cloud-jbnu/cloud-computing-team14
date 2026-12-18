@@ -211,8 +211,10 @@ def test_search_quota_per_user_then_global():
 
 
 # ── 진입점 ─────────────────────────────────────────────────────
-def event(body=None, sub="user-sub"):
+def event(body=None, sub="user-sub", discord=None):
     claims = {"sub": sub} if sub else {}
+    if discord:
+        claims.update({"username": f"Discord_{discord}", "cognito:groups": "[us-east-1_TEST_Discord]"})
     return {"requestContext": {"authorizer": {"jwt": {"claims": claims}}}, "body": json.dumps(body or {})}
 
 
@@ -228,15 +230,18 @@ def handler_env(monkeypatch):
     import boto3
 
     usage, items = FakeUsageTable(), FakeItemsTable()
+    profiles, subs = FakeProfiles(), FakeSubs()
 
     class FakeDB:
         def Table(self, name):
-            return usage if name == "usage" else items
+            return {"usage": usage, "profiles": profiles, "subs": subs}.get(name, items)
 
     monkeypatch.setattr(boto3, "resource", lambda *_a, **_k: FakeDB())
     monkeypatch.setenv("GEMINI_API_KEY", "KEY")
     monkeypatch.setenv("CHAT_USAGE_TABLE", "usage")
     monkeypatch.setenv("ITEMS_TABLE", "items")
+    monkeypatch.setenv("PROFILES_TABLE", "profiles")
+    monkeypatch.setenv("SUBSCRIPTIONS_TABLE", "subs")
     monkeypatch.setenv("CHAT_SEARCH_PER_USER", "1")
     monkeypatch.setenv("CHAT_SEARCH_PER_DAY", "10")
     monkeypatch.setattr(chat, "today_kst", lambda: TODAY)
@@ -246,13 +251,94 @@ def handler_env(monkeypatch):
         post = fake_post(*responses)
         monkeypatch.setattr(chat, "_post", post)
         return post
-    use.usage = usage
+    use.usage, use.profiles, use.subs = usage, profiles, subs
     return use
 
 
-def call(body):
-    res = chat.lambda_handler(event(body), None)
+def call(body, **kwargs):
+    res = chat.lambda_handler(event(body, **kwargs), None)
     return res["statusCode"], json.loads(res["body"])
+
+
+class FakeProfiles:
+    def __init__(self):
+        self.rows, self.broken = {}, False
+
+    def get_item(self, Key):
+        if self.broken:
+            raise RuntimeError("테이블 없음")
+        row = self.rows.get(Key["userId"])
+        return {"Item": row} if row else {}
+
+
+class FakeSubs:
+    def __init__(self):
+        self.rows = {}
+
+    def query(self, KeyConditionExpression, **_):
+        user = KeyConditionExpression.get_expression()["values"][1]
+        return {"Items": [{"userId": user, "keyword": k} for k in self.rows.get(user, [])]}
+
+
+def prompt_of(post):
+    return post.calls[0]["payload"]["systemInstruction"]["parts"][0]["text"]
+
+
+# ── 내 설정 (학생 정보) ────────────────────────────────────────
+def test_labels_cover_every_profile_value():
+    from user_profile import FIELDS, GRADES
+    assert set(chat.FIELD_LABELS) == set(FIELDS) and set(chat.GRADE_LABELS) == set(GRADES)
+
+
+def test_clean_me_keeps_only_known_values():
+    me = chat.clean_me({"school": "하버드대", "grade": "5", "region": "전북", "fields": ["ai", "해킹", "backend"],
+                        "keywords": ["해커톤", " ", 3, "x" * 50] + [f"k{i}" for i in range(30)], "requestedSchool": "카이스트"})
+    assert me["region"] == "전북" and me["fields"] == ["backend", "ai"]          # 순서는 FIELDS 순
+    assert "school" not in me and "grade" not in me and "requestedSchool" not in me
+    assert me["keywords"][:2] == ["해커톤", "x" * 30] and len(me["keywords"]) == chat.MAX_KEYWORDS
+    assert chat.clean_me(None) == {}
+
+
+def test_student_info_in_prompt():
+    me = {"grade": "2", "region": "전북", "fields": ["ai"], "keywords": ["해커톤"]}
+    prompt = chat.build_payload("나한테 맞는 거 추천해 줘", [], ITEMS, TODAY, school="전북대", me=me)["systemInstruction"]["parts"][0]["text"]
+    assert "전북대 학생이다" in prompt
+    assert "질문한 학생 정보: 학년 2학년 / 사는 지역 전북 / 관심 분야 AI / 알림 받는 키워드 해커톤" in prompt
+    assert "학생 정보 쓰는 법" in prompt
+    plain = chat.build_payload("q", [], ITEMS, TODAY)["systemInstruction"]["parts"][0]["text"]
+    assert "학생 정보 쓰는 법" not in plain and "질문한 학생 정보" not in plain   # 아무것도 모르면 규칙도 빼서 토큰 절약
+
+
+def test_compact_sends_topic_grades_regions_venue():
+    row = chat.compact({"id": "u", "category": "univ", "title": "t", "topic": "scholarship", "grades": ["1"],
+                        "regions": ["전북"], "venue": "offline"})
+    assert row["topic"] == "scholarship" and row["grades"] == ["1"] and row["regions"] == ["전북"] and row["venue"] == "offline"
+
+
+def test_handler_uses_saved_profile_and_discord_keywords(handler_env):
+    post = handler_env(gemini_text({"answer": "2학년이시라 해커톤을 골랐어요.", "item_ids": ["c1"], "need_web_search": False}))
+    handler_env.profiles.rows["user-sub"] = {"userId": "user-sub", "school": "전북대", "grade": "2", "fields": ["ai"]}
+    handler_env.subs.rows["123"] = ["해커톤", "AI"]
+    status, body = call({"message": "나한테 맞는 거 추천해 줘", "school": "충북대"}, discord="123")
+    assert status == 200 and [it["id"] for it in body["items"]] == ["c1"]
+    prompt = prompt_of(post)
+    assert "전북대 학생이다" in prompt                       # 서버에 저장한 학교가 웹이 보낸 학교보다 먼저
+    assert "학년 2학년" in prompt and "관심 분야 AI" in prompt and "알림 받는 키워드 AI, 해커톤" in prompt
+
+
+def test_handler_email_user_gets_no_keywords(handler_env):
+    post = handler_env(gemini_text({"answer": "있어요.", "item_ids": [], "need_web_search": False}))
+    handler_env.subs.rows["user-sub"] = ["해커톤"]          # 이메일 사용자는 구독 키가 없음 (sub로 찾지 않음)
+    call({"message": "추천해 줘", "school": "전북대"})
+    prompt = prompt_of(post)
+    assert "전북대 학생이다" in prompt and "키워드" not in prompt.split("학생 정보 쓰는 법")[0].split("글 목록에 있는 학교는")[1]
+
+
+def test_handler_answers_even_if_profile_unreadable(handler_env):
+    post = handler_env(gemini_text({"answer": "있어요.", "item_ids": ["u1"], "need_web_search": False}))
+    handler_env.profiles.broken = True
+    status, _ = call({"message": "장학금 공지", "school": "전북대"})
+    assert status == 200 and "전북대 학생이다" in prompt_of(post)   # 못 읽으면 웹이 보낸 학교로
 
 
 def test_handler_answers_from_collected_posts_without_search(handler_env):
