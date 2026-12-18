@@ -10,6 +10,11 @@ crawler가 새로 저장한 글을 받아, 키워드를 구독한 사용자와 �
   4. "내 학교 새 공지 DM 받기"(schoolDm)를 켠 사용자에게는 키워드와 상관없이 내 학교 새 공지를 더합니다.
      학년(grade)을 정했으면 대상 학년(Item의 grades)이 분명히 다른 공지는 뺍니다. grades가 비어 있으면 모든 학년 대상입니다.
   5. 사용자마다 DM 한 통으로 묶어 보냅니다. 같은 글이 키워드와 내 학교로 두 번 걸려도 한 번만 넣습니다.
+  6. 웹 "내 설정"의 DM 빈도(dmMode)를 따릅니다.
+     - instant(기본, 설정 안 한 사용자 포함): 바로 보냄
+     - daily: 보내지 않고 DM 대기함(DM_QUEUE_TABLE)에 넣어 둠 → 오전 9시 하루 한 번 실행에서 digest.py가 모아서 보냄
+       대기함에 못 넣으면 잃어버리지 않게 바로 보냅니다.
+     - off: 보내지 않음 (북마크 마감 리마인더는 reminders.py가 따로 보냄)
 
 주의
   - 봇과 같은 서버에 있는 사용자에게만 DM을 보낼 수 있습니다. 못 보내면 로그만 남기고 넘어갑니다.
@@ -29,6 +34,10 @@ KST = timezone(timedelta(hours=9))
 MAX_AGE_DAYS = 3
 MAX_ITEMS_PER_DM = 10
 MAX_LENGTH = 2000  # 디스코드 메시지 글자 수 한도
+# DM 받는 방식. api/src/user_profile.py, web/js/data.js의 DM_MODES와 같은 값 (tests/test_constants.py가 확인)
+DM_MODES = ["instant", "daily", "off"]
+QUEUE_DAYS = 3     # DM 대기함에서 못 보낸 글을 지우는 기간 (DynamoDB TTL)
+QUEUED_FIELDS = ("title", "url", "source", "category", "deadline")  # 대기함에 같이 적어 둘 글 내용 (DM 본문에 쓰는 것만)
 CATEGORY_LABEL = {"univ": "대학 소식", "contest": "공모전·대회", "jobs": "취업·인턴", "tech": "테크 트렌드"}
 
 
@@ -46,14 +55,15 @@ def load_subscriptions(table):
 
 
 def load_profiles(table):
-    """{디스코드 사용자 ID: {"school", "schoolDm", "grade"}} — 웹에서 내 설정을 저장한 디스코드 사용자만."""
-    profiles, kwargs = {}, {"ProjectionExpression": "discordId, school, schoolDm, grade"}
+    """{디스코드 사용자 ID: {"school", "schoolDm", "grade", "dmMode"}} — 웹에서 내 설정을 저장한 디스코드 사용자만."""
+    profiles, kwargs = {}, {"ProjectionExpression": "discordId, school, schoolDm, grade, dmMode"}
     while True:
         res = table.scan(**kwargs)
         for row in res["Items"]:
             if row.get("discordId"):
                 profiles[str(row["discordId"])] = {
                     "school": row.get("school"), "schoolDm": bool(row.get("schoolDm")), "grade": row.get("grade"),
+                    "dmMode": row.get("dmMode") if row.get("dmMode") in DM_MODES else "instant",
                 }
         if "LastEvaluatedKey" not in res:
             return profiles
@@ -144,15 +154,19 @@ def _escape(text):
     return text
 
 
-def format_message(matches):
-    """matches = [(글, [키워드...]), ...] → DM 본문 한 통. 키워드가 빈 글은 내 학교 공지 DM으로 온 글입니다."""
+def format_message(matches, digest=False):
+    """matches = [(글, [키워드...]), ...] → DM 본문 한 통. 키워드가 빈 글은 내 학교 공지 DM으로 온 글입니다.
+
+    digest면 "하루 한 번" 모음 DM 제목을 씁니다.
+    """
     by_keyword = sum(1 for _, kws in matches if kws)
     if by_keyword == len(matches):
-        text = f"🔔 구독 키워드에 맞는 새 글 {len(matches)}건"
+        icon, what = "🔔", "구독 키워드에 맞는 새 글"
     elif by_keyword == 0:
-        text = f"🏫 내 학교 새 공지 {len(matches)}건"
+        icon, what = "🏫", "내 학교 새 공지"
     else:
-        text = f"🔔 구독 키워드·내 학교 새 글 {len(matches)}건"
+        icon, what = "🔔", "구독 키워드·내 학교 새 글"
+    text = f"📬 하루 모음 · {what} {len(matches)}건" if digest else f"{icon} {what} {len(matches)}건"
     shown = 0
     for item, kws in matches[:MAX_ITEMS_PER_DM]:
         label = CATEGORY_LABEL.get(item.get("category"), "")
@@ -200,10 +214,52 @@ def send_dm(session, token, user_id, content):
     })
 
 
+# ── DM 대기함 ("하루 한 번") ───────────────────────────────────
+def split_by_mode(targets, profiles):
+    """({바로 보낼 사용자: 글}, {대기함에 넣을 사용자: 글}, 끈 사용자 수). 설정이 없는 사용자는 바로."""
+    now, later, off = {}, {}, 0
+    for user, matches in targets.items():
+        mode = (profiles.get(user) or {}).get("dmMode", "instant")
+        if mode == "off":
+            off += 1
+        elif mode == "daily":
+            later[user] = matches
+        else:
+            now[user] = matches
+    return now, later, off
+
+
+def queue_rows(user, matches, now=None):
+    """대기함 줄. 글 내용도 적어 두어 보낼 때 ItemsTable을 다시 읽지 않습니다."""
+    now = now or datetime.now(timezone.utc)
+    expires = int(now.timestamp()) + QUEUE_DAYS * 86400
+    rows = []
+    for i, (item, kws) in enumerate(matches):
+        rows.append({
+            "discordId": user, "itemId": item["id"], "keywords": list(kws),
+            "item": {k: item[k] for k in QUEUED_FIELDS if item.get(k)},
+            "queuedAt": f"{now.isoformat(timespec='seconds')}#{i:03d}",   # 같은 실행 안에서도 글 순서를 지키게
+            "expiresAt": expires,
+        })
+    return rows
+
+
+def queue(table, later):
+    """{사용자: 글}을 대기함에 넣습니다. 넣은 사용자 수를 돌려줍니다."""
+    with table.batch_writer(overwrite_by_pkeys=["discordId", "itemId"]) as batch:
+        for user, matches in later.items():
+            for row in queue_rows(user, matches):
+                batch.put_item(Item=row)
+    return len(later)
+
+
 # ── 진입점 ─────────────────────────────────────────────────────
-def notify(new_items, table=None, token=None, session=None, profiles_table=None):
-    """새로 저장된 글로 DM을 보내고 {"users", "sent", "failed"} 개수를 돌려줍니다."""
-    stats = {"users": 0, "sent": 0, "failed": 0}
+def notify(new_items, table=None, token=None, session=None, profiles_table=None, queue_table=None):
+    """새로 저장된 글로 DM을 보내거나 대기함에 넣고 {"users", "sent", "failed", "queued", "off"} 개수를 돌려줍니다.
+
+    users는 받을 글이 있는 사용자 수, queued는 "하루 한 번"이라 대기함에 넣은 사용자 수, off는 DM을 끈 사용자 수입니다.
+    """
+    stats = {"users": 0, "sent": 0, "failed": 0, "queued": 0, "off": 0}
     token = token if token is not None else os.environ.get("DISCORD_BOT_TOKEN", "")
     if not token:
         print("알림 건너뜀: DISCORD_BOT_TOKEN이 없음")
@@ -217,31 +273,43 @@ def notify(new_items, table=None, token=None, session=None, profiles_table=None)
         import boto3
         table = boto3.resource("dynamodb").Table(os.environ["SUBSCRIPTIONS_TABLE"])
     targets = match(recent, load_subscriptions(table))
-    if any(it.get("category") == "univ" for it in recent):
-        try:
-            if profiles_table is None and os.environ.get("PROFILES_TABLE"):
-                import boto3
-                profiles_table = boto3.resource("dynamodb").Table(os.environ["PROFILES_TABLE"])
-            if profiles_table is not None:
-                profiles = load_profiles(profiles_table)
-                targets = merge(recent, only_my_school(targets, schools_of(profiles)), school_targets(recent, profiles))
-        except Exception as e:  # 내 설정을 못 읽으면 예전처럼 키워드 DM만, 학교 공지는 모두에게
-            print(f"내 설정 읽기 실패: {e}")
+    profiles = {}
+    try:
+        if profiles_table is None and os.environ.get("PROFILES_TABLE"):
+            import boto3
+            profiles_table = boto3.resource("dynamodb").Table(os.environ["PROFILES_TABLE"])
+        if profiles_table is not None:
+            profiles = load_profiles(profiles_table)
+            targets = merge(recent, only_my_school(targets, schools_of(profiles)), school_targets(recent, profiles))
+    except Exception as e:  # 내 설정을 못 읽으면 예전처럼 키워드 DM만 바로, 학교 공지는 모두에게
+        print(f"내 설정 읽기 실패: {e}")
     stats["users"] = len(targets)
     if not targets:
         return stats
 
-    if session is None:
+    send_now, later, stats["off"] = split_by_mode(targets, profiles)
+    if later:
+        try:
+            if queue_table is None:
+                import boto3
+                queue_table = boto3.resource("dynamodb").Table(os.environ["DM_QUEUE_TABLE"])
+            stats["queued"] = queue(queue_table, later)
+        except Exception as e:  # 대기함에 못 넣으면 잃어버리지 않게 바로 보냄
+            print(f"DM 대기함 넣기 실패, 바로 보냄: {type(e).__name__}: {e}")
+            send_now.update(later)
+
+    if send_now and session is None:
         import requests
         session = requests.Session()
-    for user_id, matches in targets.items():
+    for user_id, matches in send_now.items():
         try:
             send_dm(session, token, user_id, format_message(matches))
             stats["sent"] += 1
         except Exception as e:  # 한 사람 실패(DM 차단, 서버에 없음 등)해도 나머지는 계속
             stats["failed"] += 1
             print(f"DM 실패 (사용자 {user_id}): {e}")
-    print(f"알림: 대상 {stats['users']}명 → 보냄 {stats['sent']}, 실패 {stats['failed']}")
+    print(f"알림: 대상 {stats['users']}명 → 보냄 {stats['sent']}, 실패 {stats['failed']}, "
+          f"하루 모음 {stats['queued']}, 끔 {stats['off']}")
     return stats
 
 

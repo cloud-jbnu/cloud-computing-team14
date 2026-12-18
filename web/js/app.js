@@ -32,6 +32,7 @@
     grade: MyGrade.get(),            // 학년 id | '' (추천에 씀)
     myRegion: MyRegion.get(),        // 내 지역 시·도 | '' (추천에 씀. state.region은 취업 탭의 지역 칩)
     schoolDm: null,       // 내 학교 새 공지 DM 받기 (서버에만 저장. 불러오기 전에는 null = 모름)
+    dmMode: null,         // 디스코드 DM 받는 방식 instant | daily | off (서버에만 저장. 불러오기 전에는 null = 모름)
     schoolMsg: '',        // 내 학교 저장 관련 안내
   };
   const isSchool = (s) => SUBTYPES.univ.includes(s);
@@ -452,6 +453,7 @@
   function profileBody(school, requested) {
     const body = { school: school || null, requestedSchool: requested || null, fields: state.interests, grade: state.grade || '', region: state.myRegion || '' };
     if (state.schoolDm !== null) body.schoolDm = state.schoolDm;
+    if (state.dmMode !== null) body.dmMode = state.dmMode;
     return body;
   }
 
@@ -470,6 +472,7 @@
         const serverRegion = MyRegion.clean(p.region || '');
         if (serverRegion) { state.myRegion = MyRegion.set(serverRegion); render(); }
         state.schoolDm = Boolean(p.schoolDm);
+        state.dmMode = DM_MODES.some((m) => m.id === p.dmMode) ? p.dmMode : 'instant';
         const uploadSchool = !p.school && local.school;
         const uploadFields = !serverFields.length && state.interests.length > 0;
         const uploadGrade = !serverGrade && Boolean(state.grade);
@@ -487,16 +490,16 @@
       .catch(() => { /* 서버에 못 가도 브라우저 설정으로 계속 */ });
   }
 
-  // ── 내 설정 창 (학교 + 학년 + 지역 + 관심 분야 + 학교 공지 DM)
+  // ── 내 설정 창 (학교 + 학년 + 지역 + 관심 분야 + 알림: 학교 공지 DM·DM 빈도)
   // 창 안에서 고른 값은 draft에 두었다가 "저장"을 눌러야 적용합니다.
-  const draft = { school: '', requested: '', fields: new Set(), grade: '', region: '', schoolDm: null };
+  const draft = { school: '', requested: '', fields: new Set(), grade: '', region: '', schoolDm: null, dmMode: null };
 
   function openSchool() {
     const dialog = $('schoolDialog');
     if (dialog.open || $('authDialog').open) return;
     const cur = MySchool.get();
     Object.assign(draft, { school: cur.school, requested: cur.requestedSchool, fields: new Set(state.interests), grade: state.grade,
-      region: state.myRegion || SCHOOL_REGION[cur.school] || '', schoolDm: state.schoolDm }); // 지역을 안 정했으면 학교 지역을 미리 골라 둠
+      region: state.myRegion || SCHOOL_REGION[cur.school] || '', schoolDm: state.schoolDm, dmMode: state.dmMode }); // 지역을 안 정했으면 학교 지역을 미리 골라 둠
     renderSettings();
     dialog.showModal();
     const picked = dialog.querySelector('.school-option[aria-pressed="true"]') || dialog.querySelector('.school-option');
@@ -531,7 +534,7 @@
       <h3 class="settings-label">관심 분야 <span>여러 개 고를 수 있어요</span></h3>
       <div class="chips" role="group" aria-label="관심 분야">${FIELDS.map((f) =>
         `<button type="button" class="chip" data-pick-field="${f.id}" aria-pressed="${draft.fields.has(f.id)}">${f.label}</button>`).join('')}</div>
-      ${schoolDmHTML()}
+      ${notifyHTML()}
       <button type="button" class="auth-submit settings-save" data-settings-save>저장</button>
       <p class="auth-switch">${hasSettings
         ? '<button type="button" class="auth-link" data-settings-clear>설정 지우기</button>'
@@ -541,25 +544,40 @@
     if (el) el.focus();
   }
 
-  // 학교 공지 DM 칸: 목록에 있는 학교를 골랐을 때만. DM은 디스코드로 로그인해야 받을 수 있음
-  function schoolDmHTML() {
-    if (!isSchool(draft.school)) return '';
+  // 알림 칸. DM은 디스코드로 로그인해야 받을 수 있음
+  //  - 학교 공지 DM: 목록에 있는 학교를 골랐을 때만
+  //  - DM 받는 방식(바로·하루 한 번·끄기): 서버 값을 불러온 뒤에만 (모를 때 보이면 기본값으로 덮어쓸 수 있어서)
+  const DM_MODE_HINT = {
+    instant: '새 글이 올라오면 바로 보내 드려요.',
+    daily: '매일 오전 9시에 하루 동안 모인 글을 한 통으로 보내 드려요.',
+    off: '키워드·학교 공지 DM을 보내지 않아요.',
+  };
+  function notifyHTML() {
     const head = '<h3 class="settings-label">알림</h3>';
     if (!state.user || state.user.method !== 'discord') {
+      if (!isSchool(draft.school)) return '';
       return `${head}<p class="settings-hint">디스코드로 로그인하면 ${esc(draft.school)} 새 공지를 DM으로 받을 수 있어요.
         <button type="button" class="auth-link" data-login-discord>디스코드로 로그인</button></p>`;
     }
-    return `${head}<label class="settings-toggle"><input type="checkbox" data-school-dm${draft.schoolDm ? ' checked' : ''}>
-        ${esc(draft.school)} 새 공지를 디스코드 DM으로 받기</label>
-      <p class="settings-hint">키워드를 구독하지 않아도 새 공지가 올라오면 보내 드려요. 학년을 정하면 다른 학년 대상 공지는 빼요.</p>`;
+    const schoolDm = isSchool(draft.school)
+      ? `<label class="settings-toggle"><input type="checkbox" data-school-dm${draft.schoolDm ? ' checked' : ''}>
+          ${esc(draft.school)} 새 공지를 디스코드 DM으로 받기</label>
+        <p class="settings-hint">키워드를 구독하지 않아도 새 공지가 올라오면 보내 드려요. 학년을 정하면 다른 학년 대상 공지는 빼요.</p>`
+      : '';
+    const dmMode = draft.dmMode === null ? '' : `<h3 class="settings-label settings-sub">DM 받는 방식 <span>키워드·학교 공지 DM</span></h3>
+      <div class="chips" role="group" aria-label="DM 받는 방식">${DM_MODES.map((m) =>
+        `<button type="button" class="chip" data-pick-dm="${m.id}" aria-pressed="${draft.dmMode === m.id}">${m.label}</button>`).join('')}</div>
+      <p class="settings-hint">${DM_MODE_HINT[draft.dmMode]} 북마크한 글 마감 알림(3일 전·1일 전)은 끄기여도 보내 드려요.</p>`;
+    return `${head}${schoolDm}${dmMode}`;
   }
 
-  // grade·schoolDm을 넘기지 않으면 지금 값을 그대로 둡니다. schoolDm이 null이면(서버 값을 모름) 서버에 보내지 않음
-  function applySettings(school, requested, fields, grade = state.grade, schoolDm = state.schoolDm, region = state.myRegion) {
+  // grade·schoolDm·dmMode를 넘기지 않으면 지금 값을 그대로 둡니다. schoolDm·dmMode가 null이면(서버 값을 모름) 서버에 보내지 않음
+  function applySettings(school, requested, fields, grade = state.grade, schoolDm = state.schoolDm, region = state.myRegion, dmMode = state.dmMode) {
     state.interests = Interests.set(fields);
     state.grade = MyGrade.set(grade);
     state.myRegion = MyRegion.set(region);
     if (schoolDm !== null) state.schoolDm = isSchool(school) && Boolean(schoolDm);
+    if (dmMode !== null) state.dmMode = dmMode;
     applySchool(school, requested); // 화면을 다시 그리고 서버에도 저장
   }
 
@@ -748,12 +766,18 @@
       renderSettings(`[data-pick-field="${f}"]`);
       return;
     }
+    const pickDm = e.target.closest('[data-pick-dm]');
+    if (pickDm) { draft.dmMode = pickDm.dataset.pickDm; renderSettings(`[data-pick-dm="${draft.dmMode}"]`); return; }
     if (e.target.closest('[data-settings-save]')) {
       $('schoolDialog').close();
-      applySettings(draft.school, draft.school === 'other' ? draft.requested.trim() : '', [...draft.fields], draft.grade, draft.schoolDm, draft.region);
+      applySettings(draft.school, draft.school === 'other' ? draft.requested.trim() : '', [...draft.fields], draft.grade, draft.schoolDm, draft.region, draft.dmMode);
       return;
     }
-    if (e.target.closest('[data-settings-clear]')) { $('schoolDialog').close(); applySettings('', '', [], '', false, ''); return; }
+    if (e.target.closest('[data-settings-clear]')) {
+      $('schoolDialog').close();
+      applySettings('', '', [], '', false, '', state.dmMode === null ? null : 'instant');
+      return;
+    }
     if (e.target.closest('[data-school-close]')) { $('schoolDialog').close(); return; }
     if (e.target.closest('[data-open-login]')) { openAuth(); return; }
     if (e.target.closest('[data-login-discord]')) {
@@ -776,6 +800,7 @@
     }
     if (e.target.closest('[data-logout]')) {
       state.schoolDm = null; // 서버 설정이라 로그아웃하면 모름으로
+      state.dmMode = null;
       const cleared = BookmarkSync.forget(); // 서버에 있는 북마크는 이 브라우저에서 지움
       if (cleared) { state.bookmarks = cleared; state.bookmarksSynced = false; renderTabs(); }
       if (!Auth.logout()) { state.user = null; state.subs = null; state.authMsg = ''; renderAuth(); renderRecommendations(); authChanged(); } // 이메일 로그인은 이 자리에서 로그아웃

@@ -95,6 +95,14 @@ def test_topics_and_grades_documented_and_prompted():
     assert re.findall(r'"(\w+)"', api[1]) == GRADES
 
 
+def test_dm_modes_match_everywhere():
+    """DM 빈도: 크롤러(notify), 웹, 서버(/me/profile 검사)가 같은지."""
+    import notify
+    assert web_ids("DM_MODES") == notify.DM_MODES
+    api = re.search(r"^DM_MODES\s*=\s*\[([^\]]*)\]", read("api/src/user_profile.py"), re.M)
+    assert re.findall(r'"(\w+)"', api[1]) == notify.DM_MODES
+
+
 def test_regions_match_web_and_profile_api():
     """지역 목록: 크롤러(Item의 regions), 웹, 서버(/me/profile 검사)가 같은지."""
     from common.item import REGIONS

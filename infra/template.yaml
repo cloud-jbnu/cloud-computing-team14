@@ -78,6 +78,7 @@ Globals:
         SEEN_TABLE: !Ref SeenTable
         PROFILES_TABLE: !Ref ProfilesTable
         BOOKMARKS_TABLE: !Ref BookmarksTable
+        DM_QUEUE_TABLE: !Ref DmQueueTable
         RAW_BUCKET: !Ref RawBucket
   HttpApi:
     CorsConfiguration:
@@ -173,6 +174,20 @@ Resources:
         AttributeName: expiresAt
         Enabled: true
 
+  DmQueueTable:
+    Type: AWS::DynamoDB::Table                 # "하루 한 번" DM 대기함 (crawler/src/notify.py가 넣고 digest.py가 오전 9시에 보내고 지움)
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - { AttributeName: discordId, AttributeType: S }
+        - { AttributeName: itemId, AttributeType: S }
+      KeySchema:
+        - { AttributeName: discordId, KeyType: HASH }
+        - { AttributeName: itemId, KeyType: RANGE }
+      TimeToLiveSpecification:                 # 못 보낸 글(DM 차단 등)은 사흘 뒤 자동 삭제
+        AttributeName: expiresAt
+        Enabled: true
+
   RawBucket:
     Type: AWS::S3::Bucket                      # 원문 HTML 백업
     Properties:
@@ -203,7 +218,7 @@ Resources:
           Properties:
             Schedule: !Ref CrawlSchedule
         Daily:
-          Type: Schedule                       # 하루 한 번: 북마크 마감 리마인더 DM (crawler/src/reminders.py)
+          Type: Schedule                       # 하루 한 번: "하루 한 번" DM 모음(digest.py)과 북마크 마감 리마인더(reminders.py)
           Properties:
             Schedule: cron(0 0 * * ? *)        # UTC 0시 = 한국 오전 9시
             Input: '{"mode": "daily"}'
@@ -444,6 +459,8 @@ Outputs:
     Value: !Ref ChatUsageTable
   BookmarksTableName:
     Value: !Ref BookmarksTable
+  DmQueueTableName:
+    Value: !Ref DmQueueTable
   ProfilesTableName:
     Value: !Ref ProfilesTable
   RawBucketName:

@@ -10,8 +10,10 @@
   5. save      새 글을 DynamoDB(ITEMS_TABLE)에 저장하고, 중복 비교용 키를 SEEN_TABLE에 적습니다.
   6. post      새 글을 디스코드 서버 채널에 요약과 함께 올립니다 (channels.py).
   7. notify    새 글을 키워드 구독자와 내 학교 공지 DM을 켠 사용자에게 디스코드 DM으로 알립니다 (notify.py).
+               DM 빈도를 "하루 한 번"으로 정한 사용자의 글은 DM 대기함에 넣어 둡니다.
 
-하루 한 번은 {"mode": "daily"}로 불려, 수집하지 않고 북마크 마감 리마인더만 보냅니다 (reminders.py).
+하루 한 번(한국 오전 9시)은 {"mode": "daily"}로 불려, 수집하지 않고
+대기함에 모아 둔 DM(digest.py)과 북마크 마감 리마인더(reminders.py)만 보냅니다.
 
 로컬에서 `python src/handler.py`로 실행하면 저장하지 않고 새 글로 판단한 결과만 출력합니다.
 """
@@ -23,6 +25,7 @@ import time
 import backlog
 import channels
 import dedupe
+import digest
 import notify
 import reminders
 import summarize
@@ -265,7 +268,8 @@ def to_announce(saved, quiet):
 
 def lambda_handler(event, context):
     if isinstance(event, dict) and event.get("mode") == "daily":
-        return {"statusCode": 200, "body": json.dumps({"reminders": reminders.run()}, ensure_ascii=False)}
+        body = {"digest": digest.run(), "reminders": reminders.run()}
+        return {"statusCode": 200, "body": json.dumps(body, ensure_ascii=False)}
     import boto3  # Lambda에만 필요하므로 로컬 실행 때는 불러오지 않음
     db = boto3.resource("dynamodb")
     items_table = db.Table(os.environ["ITEMS_TABLE"])

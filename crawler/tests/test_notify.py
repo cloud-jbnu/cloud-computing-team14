@@ -65,13 +65,15 @@ def test_load_profiles_reads_discord_users_only():
         {"discordId": "1", "school": "전북대", "schoolDm": True, "grade": "1"},
         {"school": "경북대", "schoolDm": True},          # 이메일 사용자 (디스코드 ID 없음)
         {"discordId": "2", "school": "other"},
-        {"discordId": "3", "grade": "4"},               # 학교 없이 학년만
+        {"discordId": "3", "grade": "4", "dmMode": "daily"},   # 학교 없이 학년만
+        {"discordId": "4", "dmMode": "이상한 값"},
     ])
     profiles = notify.load_profiles(table)
     assert profiles == {
-        "1": {"school": "전북대", "schoolDm": True, "grade": "1"},
-        "2": {"school": "other", "schoolDm": False, "grade": None},
-        "3": {"school": None, "schoolDm": False, "grade": "4"},
+        "1": {"school": "전북대", "schoolDm": True, "grade": "1", "dmMode": "instant"},
+        "2": {"school": "other", "schoolDm": False, "grade": None, "dmMode": "instant"},
+        "3": {"school": None, "schoolDm": False, "grade": "4", "dmMode": "daily"},
+        "4": {"school": None, "schoolDm": False, "grade": None, "dmMode": "instant"},
     }
     assert notify.schools_of(profiles) == {"1": "전북대", "2": "other"}
 
@@ -81,7 +83,7 @@ def test_notify_sends_only_my_school(monkeypatch):
     profiles = FakeTable([{"discordId": "1", "school": "경북대"}])
     session = FakeSession()
     stats = notify.notify(ITEMS, table=subs, token="토큰", session=session, profiles_table=profiles)
-    assert stats == {"users": 2, "sent": 2, "failed": 0}
+    assert stats == {"users": 2, "sent": 2, "failed": 0, "queued": 0, "off": 0}
     assert "경북대 해커톤" in session.sent["1"] and "전북대 해커톤" not in session.sent["1"]
     assert "전북대 해커톤" in session.sent["2"] and "경북대 해커톤" in session.sent["2"]
 
@@ -166,7 +168,7 @@ def test_notify_sends_school_notices_without_keywords():
     ])
     session = FakeSession()
     stats = notify.notify(SCHOOL_ITEMS, table=subs, token="토큰", session=session, profiles_table=profiles)
-    assert stats == {"users": 2, "sent": 2, "failed": 0}
+    assert stats == {"users": 2, "sent": 2, "failed": 0, "queued": 0, "off": 0}
     one = session.sent["1"]
     assert "수강신청" in one and "신입생 멘토링" in one and "겨울 해커톤" in one
     assert "학위청구논문" not in one                                   # 1학년에게 졸업 공지는 안 감
@@ -180,3 +182,76 @@ def test_notify_without_keyword_subscribers_still_sends_school_dm():
     session = FakeSession()
     stats = notify.notify(SCHOOL_ITEMS, table=FakeTable([]), token="토큰", session=session, profiles_table=profiles)
     assert stats["sent"] == 1 and "경북대 장학금" in session.sent["9"]
+
+
+# ── DM 빈도 (dmMode) ──────────────────────────────────────────
+class FakeQueue:
+    """DM 대기함 대신: batch_writer로 넣은 줄을 (사용자, 글 id) 키로 적어 둡니다."""
+    def __init__(self, broken=False):
+        self.rows, self.broken = {}, broken
+
+    def batch_writer(self, **_):
+        table = self
+
+        class Batch:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def put_item(self, Item):
+                if table.broken:
+                    raise RuntimeError("테이블 없음")
+                table.rows[(Item["discordId"], Item["itemId"])] = Item
+
+            def delete_item(self, Key):
+                table.rows.pop((Key["discordId"], Key["itemId"]), None)
+        return Batch()
+
+    def scan(self, **_):
+        return {"Items": list(self.rows.values())}
+
+
+def test_split_by_mode_defaults_to_instant():
+    targets = {"1": ["a"], "2": ["b"], "3": ["c"], "4": ["d"]}
+    profiles = {"2": {"dmMode": "daily"}, "3": {"dmMode": "off"}, "4": {"dmMode": "instant"}}
+    now, later, off = notify.split_by_mode(targets, profiles)
+    assert set(now) == {"1", "4"} and set(later) == {"2"} and off == 1
+
+
+def test_notify_follows_dm_mode():
+    subs = FakeTable([{"userId": u, "keyword": "해커톤"} for u in ("1", "2", "3")])
+    profiles = FakeTable([{"discordId": "2", "dmMode": "daily"}, {"discordId": "3", "dmMode": "off"}])
+    session, queue = FakeSession(), FakeQueue()
+    stats = notify.notify(ITEMS, table=subs, token="토큰", session=session, profiles_table=profiles, queue_table=queue)
+    assert stats == {"users": 3, "sent": 1, "failed": 0, "queued": 1, "off": 1}
+    assert set(session.sent) == {"1"}                                  # 2는 대기함, 3은 끔
+    rows = [queue.rows[("2", i)] for i in ("jbnu-1", "knu-1", "devevent-1")]
+    assert rows[0]["keywords"] == ["해커톤"] and rows[0]["item"]["title"] == "전북대 해커톤 참가 안내"
+    assert set(rows[0]["item"]) <= set(notify.QUEUED_FIELDS)
+    assert [r["queuedAt"] for r in rows] == sorted(r["queuedAt"] for r in rows)   # 글 순서 유지
+    assert rows[0]["expiresAt"] > 0
+
+
+def test_notify_reads_profiles_even_without_school_notices():
+    """학교 공지가 없어도 DM 빈도 때문에 내 설정을 읽어야 함."""
+    subs = FakeTable([{"userId": "3", "keyword": "해커톤"}])
+    profiles = FakeTable([{"discordId": "3", "dmMode": "off"}])
+    session = FakeSession()
+    stats = notify.notify([ITEMS[2]], table=subs, token="토큰", session=session, profiles_table=profiles)
+    assert stats["off"] == 1 and session.sent == {}
+
+
+def test_notify_sends_now_when_queue_unwritable():
+    subs = FakeTable([{"userId": "2", "keyword": "해커톤"}])
+    profiles = FakeTable([{"discordId": "2", "dmMode": "daily"}])
+    session = FakeSession()
+    stats = notify.notify(ITEMS, table=subs, token="토큰", session=session, profiles_table=profiles,
+                          queue_table=FakeQueue(broken=True))
+    assert stats["queued"] == 0 and stats["sent"] == 1 and "해커톤" in session.sent["2"]
+
+
+def test_digest_header():
+    text = notify.format_message([(ITEMS[2], ["해커톤"])], digest=True)
+    assert text.startswith("📬 하루 모음 · 구독 키워드에 맞는 새 글 1건")
