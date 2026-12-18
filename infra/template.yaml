@@ -77,6 +77,7 @@ Globals:
         SUBSCRIPTIONS_TABLE: !Ref SubscriptionsTable
         SEEN_TABLE: !Ref SeenTable
         PROFILES_TABLE: !Ref ProfilesTable
+        BOOKMARKS_TABLE: !Ref BookmarksTable
         RAW_BUCKET: !Ref RawBucket
   HttpApi:
     CorsConfiguration:
@@ -149,6 +150,17 @@ Resources:
       KeySchema:
         - { AttributeName: userId, KeyType: HASH }
 
+  BookmarksTable:
+    Type: AWS::DynamoDB::Table                 # 사용자 북마크 (api/src/bookmarks.py). 크롤러 reminders.py가 마감 리마인더를 보낼 때 읽음
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - { AttributeName: userId, AttributeType: S }   # Cognito sub
+        - { AttributeName: itemId, AttributeType: S }
+      KeySchema:
+        - { AttributeName: userId, KeyType: HASH }
+        - { AttributeName: itemId, KeyType: RANGE }
+
   ChatUsageTable:
     Type: AWS::DynamoDB::Table                 # 챗봇 하루 사용량 (api/src/chat.py). 키: "<sub>#<날짜>"(질문), "<sub>#<날짜>#search", "global#<날짜>#search"(웹 검색)
     Properties:
@@ -190,6 +202,11 @@ Resources:
           Type: Schedule                       # EventBridge 규칙 (역할 생성 불필요)
           Properties:
             Schedule: !Ref CrawlSchedule
+        Daily:
+          Type: Schedule                       # 하루 한 번: 북마크 마감 리마인더 DM (crawler/src/reminders.py)
+          Properties:
+            Schedule: cron(0 0 * * ? *)        # UTC 0시 = 한국 오전 9시
+            Input: '{"mode": "daily"}'
 
   # ── 웹이 쓰는 목록 API: GET /items ─────────────────────
   ItemsApiFunction:
@@ -373,6 +390,34 @@ Resources:
             Method: POST
             Auth: { Authorizer: CognitoAuth }
 
+  # ── 북마크: /me/bookmarks (로그인 필요) ─────────────────
+  BookmarksApiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub "${AWS::StackName}-bookmarks-api"
+      CodeUri: ../api/src
+      Handler: bookmarks.lambda_handler
+      Role: !Sub "arn:aws:iam::${AWS::AccountId}:role/LabRole"
+      Events:
+        ListBookmarks:
+          Type: HttpApi
+          Properties:
+            Path: /me/bookmarks
+            Method: GET
+            Auth: { Authorizer: CognitoAuth }
+        AddBookmarks:
+          Type: HttpApi
+          Properties:
+            Path: /me/bookmarks
+            Method: PUT
+            Auth: { Authorizer: CognitoAuth }
+        RemoveBookmark:
+          Type: HttpApi
+          Properties:
+            Path: /me/bookmarks
+            Method: DELETE
+            Auth: { Authorizer: CognitoAuth }
+
 Outputs:
   ApiUrl:
     Description: web/js/api.js의 API_BASE에 넣을 주소
@@ -397,6 +442,8 @@ Outputs:
     Value: !Ref SeenTable
   ChatUsageTableName:
     Value: !Ref ChatUsageTable
+  BookmarksTableName:
+    Value: !Ref BookmarksTable
   ProfilesTableName:
     Value: !Ref ProfilesTable
   RawBucketName:

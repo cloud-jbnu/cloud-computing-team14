@@ -20,7 +20,7 @@ from nacl.signing import SigningKey
 ROOT = Path(__file__).resolve().parents[2]
 TEMPLATE = ROOT / "infra" / "template.yaml"
 SRC_DIRS = [ROOT / "crawler" / "src", ROOT / "api" / "src", ROOT / "bot" / "src"]
-LAMBDA_MODULES = ("handler", "items", "me", "interactions")
+LAMBDA_MODULES = ("handler", "items", "me", "bookmarks", "interactions")
 
 BOT_TOKEN = "test-bot-token"
 GUILD_ID = "900000000000000001"
@@ -109,10 +109,10 @@ def web_event(method, path, discord_user=None, email_user=None, body=None, query
     """웹이 보낸 요청이 API Gateway(JWT Authorizer)를 지나 Lambda에 오는 모양."""
     context = {"http": {"method": method, "path": path}}
     if discord_user:
-        claims = {"username": f"Discord_{discord_user}", "cognito:groups": "[us-east-1_TEST_Discord]"}
+        claims = {"sub": f"sub-{discord_user}", "username": f"Discord_{discord_user}", "cognito:groups": "[us-east-1_TEST_Discord]"}
         context["authorizer"] = {"jwt": {"claims": claims}}
     elif email_user:
-        context["authorizer"] = {"jwt": {"claims": {"username": email_user}}}
+        context["authorizer"] = {"jwt": {"claims": {"sub": f"sub-{email_user}", "username": email_user}}}
     return {
         "requestContext": context,
         "queryStringParameters": query,
@@ -309,8 +309,12 @@ class Stack:
         """크롤러 Lambda 한 번 실행 (EventBridge가 부르는 것과 같음). 결과 통계를 돌려줍니다."""
         return body_of(self.lambdas["handler"].lambda_handler({}, None))
 
+    def daily(self):
+        """하루 한 번 실행 (EventBridge Daily 일정과 같음). 리마인더 통계를 돌려줍니다."""
+        return body_of(self.lambdas["handler"].lambda_handler({"mode": "daily"}, None))["reminders"]
+
     def web(self, method, path, **kwargs):
-        module = self.lambdas["items" if path == "/items" else "me"]
+        module = self.lambdas[{"/items": "items", "/me/bookmarks": "bookmarks"}.get(path, "me")]
         res = module.lambda_handler(web_event(method, path, **kwargs), None)
         return res["statusCode"], body_of(res)
 

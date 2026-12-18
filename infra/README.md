@@ -7,7 +7,7 @@ AWS 리소스는 전부 [`template.yaml`](template.yaml)(AWS SAM) 하나로 관�
 
 | 리소스 | 이름(스택 `csradar` 기준) | 용도 |
 |---|---|---|
-| Lambda | `csradar-crawler` | `crawler/src/handler.py` 실행 |
+| Lambda | `csradar-crawler` | `crawler/src/handler.py` 실행. 매일 한국 오전 9시에는 `{"mode": "daily"}`로 불려 북마크 마감 리마인더 DM만 보냄 |
 | EventBridge 규칙 | (자동) | 크롤러 주기 실행, 기본 `rate(1 hour)` (30분~3시간만 허용) |
 | Lambda + HTTP API | `csradar-items-api` | 웹이 쓰는 `GET /items` |
 | DynamoDB | `csradar-ItemsTable-…` | 수집한 글. PK `id`, GSI `category-date-index` |
@@ -18,8 +18,10 @@ AWS 리소스는 전부 [`template.yaml`](template.yaml)(AWS SAM) 하나로 관�
 | Cognito 도메인 | `csradar-<계정ID>.auth.us-east-1.amazoncognito.com` | 로그인 주소 |
 | Lambda + HTTP API | `csradar-me-api` | 로그인한 사용자의 키워드 구독 `/me/subscriptions` (JWT Authorizer로 토큰 검사) |
 | Lambda + HTTP API | `csradar-bot` | 디스코드 명령어 `/구독` `/해지` `/목록` (`POST /discord/interactions`). 로그인 대신 디스코드 서명을 검사하고, 웹과 같은 구독 테이블을 씀. `DiscordPublicKey`가 없으면 401 |
-| Lambda + HTTP API | `csradar-profile-api` | "내 설정"(학교 + 관심 분야) `/me/profile` (로그인 필요) |
+| Lambda + HTTP API | `csradar-profile-api` | "내 설정"(학교 + 학년 + 지역 + 관심 분야 + 학교 공지 DM) `/me/profile` (로그인 필요) |
 | DynamoDB | `csradar-ProfilesTable-…` | 사용자별 내 학교. PK `userId`(Cognito sub). 크롤러가 학교 공지 DM을 거를 때도 읽음 |
+| Lambda + HTTP API | `csradar-bookmarks-api` | 북마크 `/me/bookmarks` (로그인 필요) |
+| DynamoDB | `csradar-BookmarksTable-…` | 사용자별 북마크. PK `userId`(Cognito sub) + SK `itemId`. 디스코드 사용자는 `discordId`도 저장해 크롤러가 리마인더를 보낼 때 읽음 |
 | Lambda + HTTP API | `csradar-chat-api` | 챗봇 `POST /chat` (로그인 필요). 모아 둔 글에서 골라 Gemini로 답하고, 없으면 Google 검색으로 찾음. `GeminiApiKey`가 없으면 503 |
 | DynamoDB | `csradar-ChatUsageTable-…` | 챗봇 하루 질문 수(사용자당 30번)와 웹 검색 수(사용자별·사이트 전체). 이틀 뒤 자동 삭제, TTL `expiresAt`. PK `userDay` |
 
