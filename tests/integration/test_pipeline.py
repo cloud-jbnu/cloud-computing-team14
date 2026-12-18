@@ -94,7 +94,7 @@ def test_whole_pipeline(stack, monkeypatch):
     stats = stack.crawl()
     assert (stats["collected"], stats["existing"], stats["new"], stats["saved"], stats["quiet"]) == (8, 3, 5, 5, 1)
     assert stats["channels"] == {"posted": 2, "messages": 2, "noChannel": 1, "failed": 0}
-    assert stats["notify"] == {"users": 1, "sent": 1, "failed": 0}
+    assert stats["notify"] == {"users": 1, "sent": 1, "failed": 0, "queued": 0, "off": 0}
 
     posts = {name: message for name, message in discord.channel_messages}
     assert set(posts) == {"전북대", "공모전"}
@@ -138,7 +138,7 @@ def test_whole_pipeline(stack, monkeypatch):
     stats = stack.crawl()
     assert (stats["new"], stats["saved"], stats["quiet"]) == (2, 2, 0)
     assert stats["channels"] == {"posted": 2, "messages": 2, "noChannel": 0, "failed": 0}
-    assert stats["notify"] == {"users": 2, "sent": 1, "failed": 1}        # BLOCKED는 실패, JIWOO는 받음
+    assert stats["notify"] == {"users": 2, "sent": 1, "failed": 1, "queued": 0, "off": 0}        # BLOCKED는 실패, JIWOO는 받음
     assert [user for user, _ in discord.dms] == [MINSU, JIWOO]
     assert "데이터 엔지니어 인턴" in discord.dms[1][1]["content"] and "해커톤" not in discord.dms[1][1]["content"]
     assert [name for name, _ in discord.channel_messages[2:]] == ["공모전", "취업"]
@@ -273,9 +273,43 @@ def test_bookmark_deadline_reminders(stack, monkeypatch):
     assert stack.web("DELETE", "/me/bookmarks", discord_user=BLOCKED, query={"id": "devevent-2"})[1]["ids"] == []
 
     discord.dms.clear()
-    assert stack.daily() == {"users": 1, "sent": 1, "failed": 0}       # 이메일 사용자는 DM을 못 받고, BLOCKED는 지웠음
+    assert stack.daily()["reminders"] == {"users": 1, "sent": 1, "failed": 0}       # 이메일 사용자는 DM을 못 받고, BLOCKED는 지웠음
     (user, message), = discord.dms
     assert user == MINSU
     assert "앱 공모전" in message["content"] and "겨울 해커톤" in message["content"] and "보안 CTF" not in message["content"]
     assert message["content"].index("앱 공모전") < message["content"].index("겨울 해커톤")   # 마감 가까운 순
+    assert discord.violations == []
+
+
+def test_dm_mode_daily_digest_and_off(stack, monkeypatch):
+    """내 설정 DM 빈도: 바로 / 하루 한 번(대기함 → 오전 9시 한 통) / 끄기(리마인더는 받음)."""
+    handler, discord = stack.lambdas["handler"], stack.discord
+    site = Site(item("devevent-1", "contest", "해커톤", "가을 해커톤"))
+    monkeypatch.setattr(handler, "SOURCES", [site])
+    stack.crawl()                                                     # 첫 실행: 저장만
+
+    for user in (MINSU, JIWOO, BLOCKED):                              # BLOCKED는 설정 없음 = 바로 (DM은 차단돼 실패)
+        stack.bot("구독", user, "해커톤")
+    assert stack.web("PUT", "/me/profile", discord_user=MINSU, body={"school": None, "dmMode": "daily"})[1]["dmMode"] == "daily"
+    assert stack.web("PUT", "/me/profile", discord_user=JIWOO, body={"school": None, "dmMode": "off"})[0] == 200
+
+    discord.dms.clear()
+    site.posts.append(item("devevent-2", "contest", "해커톤", "겨울 해커톤"))
+    assert stack.crawl()["notify"] == {"users": 3, "sent": 0, "failed": 1, "queued": 1, "off": 1}
+    tomorrow = (datetime.now(KST) + timedelta(days=1)).strftime("%Y-%m-%d")
+    site.posts.append(item("devevent-3", "contest", "해커톤", "봄 해커톤", deadline=tomorrow))
+    stack.crawl()
+    assert discord.dms == []                                          # 하루 한 번·끄기는 매시간 실행에서 안 받음
+    assert len(stack.scan("DmQueueTable")) == 2
+
+    assert stack.web("PUT", "/me/bookmarks", discord_user=JIWOO, body={"ids": ["devevent-3"]})[1]["ids"] == ["devevent-3"]
+    daily = stack.daily()
+    assert daily["digest"] == {"users": 1, "sent": 1, "failed": 0, "off": 0}
+    assert daily["reminders"] == {"users": 1, "sent": 1, "failed": 0}   # DM을 꺼도 북마크 마감 리마인더는 감
+    sent = dict(discord.dms)
+    assert set(sent) == {MINSU, JIWOO}
+    assert sent[MINSU]["content"].startswith("📬 하루 모음 · 구독 키워드에 맞는 새 글 2건")
+    assert sent[MINSU]["content"].index("겨울 해커톤") < sent[MINSU]["content"].index("봄 해커톤")
+    assert sent[JIWOO]["content"].startswith("⏰") and "봄 해커톤" in sent[JIWOO]["content"]
+    assert stack.scan("DmQueueTable") == []                           # 보낸 글은 지움
     assert discord.violations == []

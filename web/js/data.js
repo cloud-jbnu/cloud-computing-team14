@@ -20,6 +20,13 @@ window.FIELDS = [
 ];
 
 // 학년 ("graduate"는 졸업생·취준생). 서버(api/src/user_profile.py의 GRADES)와 같은 값
+// 디스코드 DM 받는 방식 (내 설정). api/src/user_profile.py, crawler/src/notify.py의 DM_MODES와 같은 값
+window.DM_MODES = [
+  { id: 'instant', label: '바로' },
+  { id: 'daily',   label: '하루 한 번 (오전 9시)' },
+  { id: 'off',     label: '끄기' },
+];
+
 window.GRADES = [
   { id: '1',        label: '1학년' },
   { id: '2',        label: '2학년' },

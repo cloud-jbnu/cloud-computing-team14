@@ -117,9 +117,10 @@ def test_run_without_token_or_tables_does_not_raise(monkeypatch):
     assert reminders.run(today=TODAY, db=Broken(), token="토큰") == {"users": 0, "sent": 0, "failed": 0}
 
 
-def test_daily_mode_runs_only_reminders(monkeypatch):
+def test_daily_mode_runs_digest_and_reminders_only(monkeypatch):
     called = []
+    monkeypatch.setattr(handler.digest, "run", lambda: called.append("digest") or {"users": 0})
     monkeypatch.setattr(reminders, "run", lambda: called.append("reminders") or {"users": 0, "sent": 0, "failed": 0})
     monkeypatch.setattr(handler, "collect", lambda: called.append("collect") or [])
     res = handler.lambda_handler({"mode": "daily"}, None)
-    assert called == ["reminders"] and res["statusCode"] == 200
+    assert called == ["digest", "reminders"] and res["statusCode"] == 200

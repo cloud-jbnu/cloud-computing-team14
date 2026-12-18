@@ -20,7 +20,7 @@ from nacl.signing import SigningKey
 ROOT = Path(__file__).resolve().parents[2]
 TEMPLATE = ROOT / "infra" / "template.yaml"
 SRC_DIRS = [ROOT / "crawler" / "src", ROOT / "api" / "src", ROOT / "bot" / "src"]
-LAMBDA_MODULES = ("handler", "items", "me", "bookmarks", "interactions")
+LAMBDA_MODULES = ("handler", "items", "me", "user_profile", "bookmarks", "interactions")
 
 BOT_TOKEN = "test-bot-token"
 GUILD_ID = "900000000000000001"
@@ -310,11 +310,11 @@ class Stack:
         return body_of(self.lambdas["handler"].lambda_handler({}, None))
 
     def daily(self):
-        """하루 한 번 실행 (EventBridge Daily 일정과 같음). 리마인더 통계를 돌려줍니다."""
-        return body_of(self.lambdas["handler"].lambda_handler({"mode": "daily"}, None))["reminders"]
+        """하루 한 번 실행 (EventBridge Daily 일정과 같음). {"digest": 통계, "reminders": 통계}"""
+        return body_of(self.lambdas["handler"].lambda_handler({"mode": "daily"}, None))
 
     def web(self, method, path, **kwargs):
-        module = self.lambdas[{"/items": "items", "/me/bookmarks": "bookmarks"}.get(path, "me")]
+        module = self.lambdas[{"/items": "items", "/me/bookmarks": "bookmarks", "/me/profile": "user_profile"}.get(path, "me")]
         res = module.lambda_handler(web_event(method, path, **kwargs), None)
         return res["statusCode"], body_of(res)
 

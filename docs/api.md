@@ -97,14 +97,14 @@ DynamoDB `SUBSCRIPTIONS_TABLE`에 한 줄이 "사용자 한 명 + 키워드 한 
 
 ## /me/profile (로그인 필요)
 
-"내 설정"(학교 + 관심 분야 + 학년 + 지역 + 내 학교 공지 DM)입니다 (`api/src/user_profile.py`). 이메일·디스코드 로그인 모두 쓸 수 있습니다.
+"내 설정"(학교 + 관심 분야 + 학년 + 지역 + 내 학교 공지 DM + DM 받는 방식)입니다 (`api/src/user_profile.py`). 이메일·디스코드 로그인 모두 쓸 수 있습니다.
 
 | 요청 | 설명 |
 |---|---|
 | `GET /me/profile` | 내 설정 |
-| `PUT /me/profile` 본문 `{ "school": "전북대", "requestedSchool": null, "fields": ["backend", "ai"], "grade": "2", "region": "전북", "schoolDm": true }` | 저장. 학교가 `null`이고 관심 분야·학년·지역도 비어 있으면 설정을 지움 |
+| `PUT /me/profile` 본문 `{ "school": "전북대", "requestedSchool": null, "fields": ["backend", "ai"], "grade": "2", "region": "전북", "schoolDm": true, "dmMode": "daily" }` | 저장. 학교가 `null`이고 관심 분야·학년·지역도 비어 있고 `dmMode`가 `"instant"`면 설정을 지움 |
 
-둘 다 `{ "school": "전북대" | "other" | null, "requestedSchool": "카이스트" | null, "fields": ["backend", ...], "grade": "2" | null, "region": "전북" | null, "schoolDm": true | false }`를 돌려줍니다.
+둘 다 `{ "school": "전북대" | "other" | null, "requestedSchool": "카이스트" | null, "fields": ["backend", ...], "grade": "2" | null, "region": "전북" | null, "schoolDm": true | false, "dmMode": "instant" | "daily" | "off" }`를 돌려줍니다.
 
 - `school`: `api/src/schools.py`의 학교 중 하나, 목록에 없으면 `"other"`, 정하지 않았으면 `null`. 그 밖의 값은 `400`.
 - `requestedSchool`: `school`이 `"other"`일 때만 저장하는 학교 이름 (30자까지). 어느 학교 요청이 많은지 보려고 받습니다.
@@ -115,7 +115,11 @@ DynamoDB `SUBSCRIPTIONS_TABLE`에 한 줄이 "사용자 한 명 + 키워드 한 
   웹 추천이 가까운 오프라인 행사·채용을 올리고 먼 곳은 내릴 때 씁니다.
 - `schoolDm`: `true`면 크롤러가 내 학교 새 공지를 키워드와 상관없이 DM으로 보냅니다. 목록에 있는 학교를 정했을 때만 저장되고,
   디스코드로 로그인한 사용자만 받을 수 있습니다. 학년을 정했으면 대상 학년(Item의 `grades`)이 다른 공지는 빼고 보냅니다.
-- **PUT 본문에 `fields`·`grade`·`region`·`schoolDm`이 없으면 저장된 값을 그대로 둡니다.**
+- `dmMode`: 키워드·내 학교 공지 DM을 받는 방식 (그 밖의 값은 `400`). 디스코드 사용자에게만 의미가 있습니다.
+  - `"instant"` (기본): 새 글이 올라오면 바로 (매시간 실행)
+  - `"daily"`: 크롤러가 DM 대기함에 모아 두었다가 매일 한국 오전 9시에 한 통으로
+  - `"off"`: 보내지 않음. **북마크 마감 리마인더는 `"off"`여도 보냅니다.**
+- **PUT 본문에 `fields`·`grade`·`region`·`schoolDm`·`dmMode`가 없으면 저장된 값을 그대로 둡니다.**
 - 디스코드 사용자는 디스코드 ID도 같이 저장해, 크롤러가 학교 공지 DM을 내 학교 글로만 보낼 때 씁니다.
 
 웹은 로그인하지 않아도 이 설정을 브라우저에 저장해 쓰고, 로그인하면 서버 값과 맞춥니다 (서버 값이 있으면 서버 값, 없으면 브라우저 값을 올림).
