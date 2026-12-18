@@ -19,6 +19,15 @@ window.FIELDS = [
   { id: 'mobile',   label: '모바일' },
 ];
 
+// 학년 ("graduate"는 졸업생·취준생). 서버(api/src/user_profile.py의 GRADES)와 같은 값
+window.GRADES = [
+  { id: '1',        label: '1학년' },
+  { id: '2',        label: '2학년' },
+  { id: '3',        label: '3학년' },
+  { id: '4',        label: '4학년' },
+  { id: 'graduate', label: '졸업생·취준생' },
+];
+
 // 카테고리별 세부 구분
 window.SUBTYPES = {
   univ:    ['전북대', '충북대', '경북대', '부산대', '서울대', '강원대', '경상국립대'],

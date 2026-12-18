@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
-  <link rel="stylesheet" href="css/style.css?v=8">
+  <link rel="stylesheet" href="css/style.css?v=9">
   <script>
     // 저장해 둔 테마가 있으면 화면이 그려지기 전에 적용 (기본은 밝은 화면)
     try { if (localStorage.getItem('csradar.theme') === 'dark') document.documentElement.dataset.theme = 'dark'; } catch {}
@@ -23,6 +23,8 @@
         <input id="search" type="search" placeholder="제목, 학교, 회사 검색" autocomplete="off">
       </label>
       <a class="saved-link" href="#saved"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5h12a1 1 0 0 1 1 1V21l-7-4.5L5 21V4.5a1 1 0 0 1 1-1z"/></svg><span class="saved-text">북마크</span> <span id="savedCount" class="count">0</span></a>
+      <!-- 내 설정(학교·학년·관심 분야·학교 공지 DM) 창을 엽니다 -->
+      <button class="settings-btn" type="button" data-open-school aria-label="내 설정"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg><span class="settings-text">내 설정</span></button>
       <div class="auth-box" id="authBox"></div>
       <button class="theme-btn" type="button" id="themeBtn" aria-label="어두운 화면으로 전환">
         <svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>
@@ -131,11 +133,11 @@
     <div class="chat-foot" id="chatFoot"></div>
   </section>
 
-  <script src="js/data.js?v=9"></script>
+  <script src="js/data.js?v=10"></script>
   <script src="js/api.js?v=8"></script>
   <script src="js/auth.js?v=8"></script>
-  <script src="js/recommend.js?v=8"></script>
-  <script src="js/app.js?v=9"></script>
+  <script src="js/recommend.js?v=9"></script>
+  <script src="js/app.js?v=10"></script>
   <script src="js/chat.js?v=8"></script>
 </body>
 </html>

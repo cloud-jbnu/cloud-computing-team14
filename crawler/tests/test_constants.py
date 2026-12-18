@@ -77,3 +77,19 @@ def test_profile_api_accepts_same_fields():
 def test_prompt_defines_every_field():
     for field in FIELDS:
         assert f"{field}:" in summarize.SYSTEM_PROMPT, f"프롬프트에 {field} 기준이 없음"
+
+
+def test_grades_match_web_and_profile_api():
+    """학년 목록: 웹의 내 설정 창과 서버(/me/profile) 검사가 같은지."""
+    api = re.search(r"^GRADES\s*=\s*\[([^\]]*)\]", read("api/src/user_profile.py"), re.M)
+    assert web_ids("GRADES") == re.findall(r'"(\w+)"', api[1])
+
+
+def test_topics_and_grades_documented_and_prompted():
+    from common.item import GRADES, TOPICS
+    assert doc_values("topic") == TOPICS
+    assert doc_values("grades") == GRADES
+    for topic in TOPICS:
+        assert f"{topic}:" in summarize.SYSTEM_PROMPT, f"프롬프트에 {topic} 기준이 없음"
+    api = re.search(r"^GRADES\s*=\s*\[([^\]]*)\]", read("api/src/user_profile.py"), re.M)
+    assert re.findall(r'"(\w+)"', api[1]) == GRADES

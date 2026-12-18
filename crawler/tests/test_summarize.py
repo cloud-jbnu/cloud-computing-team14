@@ -235,3 +235,35 @@ def test_judge():
     assert (hidden, retry) == (1, 2)
     assert [(it["id"], it.get("hidden", False)) for it in keep] == [
         ("geeknews-0", False), ("geeknews-1", True), ("jbnu-0", False)]
+
+
+# ── 학교 공지 주제 · 대상 학년 ────────────────────────────────
+def test_school_notices_get_topic_and_grades():
+    items = make(3) + [{"id": "devevent-0", "category": "contest", "source": "주최", "title": "해커톤", "fields": []}]
+    rows = [
+        {"id": "jbnu-0", "summary": ["요약"], "fields": [], "topic": "academic", "grades": ["4", "없는학년", "4"]},
+        {"id": "jbnu-1", "summary": ["요약"], "fields": [], "topic": "other", "grades": []},          # 주제 없음, 모든 학년
+        {"id": "jbnu-2", "summary": [], "fields": [], "topic": "scholarship", "grades": "배열 아님"},  # 태그만 있어도 남김
+        {"id": "devevent-0", "summary": ["요약"], "fields": [], "topic": "event", "grades": ["1"]},    # 학교 공지 아님
+    ]
+    results, _ = run(items, [FakeResponse(rows=rows)])
+    assert results["jbnu-0"] == {"summary": ["요약"], "fields": [], "topic": "academic", "grades": ["4"]}
+    assert results["jbnu-1"] == {"summary": ["요약"], "fields": []}
+    assert results["jbnu-2"] == {"summary": [], "fields": [], "topic": "scholarship"}
+    assert results["devevent-0"] == {"summary": ["요약"], "fields": []}
+
+
+def test_apply_adds_tags_to_school_notices_only():
+    items = [{"id": "jbnu-0", "category": "univ", "fields": []}, {"id": "x-0", "category": "contest", "fields": []}]
+    summarize.apply(items, {
+        "jbnu-0": {"summary": ["요약"], "fields": [], "topic": "career", "grades": ["3", "4"]},
+        "x-0": {"summary": ["요약"], "fields": [], "topic": "event", "grades": ["1"]},
+    })
+    assert items[0]["topic"] == "career" and items[0]["grades"] == ["3", "4"]
+    assert "topic" not in items[1] and "grades" not in items[1]
+
+
+def test_schema_asks_for_topic_and_grades():
+    props = summarize.RESPONSE_SCHEMA["items"]["properties"]
+    assert props["topic"]["enum"] == summarize.TOPICS + [summarize.NO_TOPIC]
+    assert props["grades"]["items"]["enum"] == summarize.GRADES

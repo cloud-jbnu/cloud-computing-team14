@@ -18,6 +18,8 @@ crawler, web, bot이 모두 이 형식을 기준으로 맞춥니다. 바꿀 때�
 | `repo` | object | | GitHub 항목만. `{ "lang": "Go", "starsToday": 412 }` |
 | `regions` | string[] | | 근무지·행사 장소의 시·도 (`서울` `경기` `인천` `강원` `대전` `세종` `충북` `충남` `광주` `전북` `전남` `대구` `경북` `부산` `울산` `경남` `제주` 중). 채용 공고와 오프라인 대회에 붙습니다. 모르면 이 필드가 없고, 웹은 지역을 골라도 이런 글은 숨기지 않습니다 |
 | `venue` | string | | 대회 진행 방식 `online` · `offline` · `hybrid`(온·오프라인). 모르면 없음 |
+| `topic` | string | | 학교 공지(category가 univ)의 주제. `academic` `scholarship` `career` `event` `activity` 중 하나 (학사 · 장학 · 취업·진로 · 행사·특강 · 대외활동·비교과). AI가 요약할 때 붙이며, 어디에도 맞지 않거나 요약에 실패하면 없음 |
+| `grades` | string[] | | 학교 공지(category가 univ)의 대상 학년. `1` `2` `3` `4` `graduate`(졸업생) 중 1개 이상. 공지에 대상 학년이 적혀 있을 때만 AI가 붙이고, 없으면 모든 학년 대상입니다 |
 | `summary` | string[] | | AI 요약 1~3줄 (한 줄 120자 이내). 크롤러가 새 글을 저장할 때 한 번 만들어 붙입니다. 요약에 실패했거나 요약 기능이 꺼져 있으면 이 필드가 없으니, 없을 때도 화면이 깨지지 않게 해 주세요 |
 
 `id`는 `<사이트>-<글 번호>` 모양입니다 (`jbnu-219859`, `jumpit-55592439`, `github-owner.repo`). 앞부분(`jbnu`)은 크롤러가 중복 제거에 쓰므로 수집기를 만들 때 사이트마다 다른 값을 써야 합니다.
@@ -95,19 +97,23 @@ DynamoDB `SUBSCRIPTIONS_TABLE`에 한 줄이 "사용자 한 명 + 키워드 한 
 
 ## /me/profile (로그인 필요)
 
-"내 설정"(학교 + 관심 분야)입니다 (`api/src/user_profile.py`). 이메일·디스코드 로그인 모두 쓸 수 있습니다.
+"내 설정"(학교 + 관심 분야 + 학년 + 내 학교 공지 DM)입니다 (`api/src/user_profile.py`). 이메일·디스코드 로그인 모두 쓸 수 있습니다.
 
 | 요청 | 설명 |
 |---|---|
 | `GET /me/profile` | 내 설정 |
-| `PUT /me/profile` 본문 `{ "school": "전북대", "requestedSchool": null, "fields": ["backend", "ai"] }` | 저장. 학교가 `null`이고 관심 분야도 비어 있으면 설정을 지움 |
+| `PUT /me/profile` 본문 `{ "school": "전북대", "requestedSchool": null, "fields": ["backend", "ai"], "grade": "2", "schoolDm": true }` | 저장. 학교가 `null`이고 관심 분야·학년도 비어 있으면 설정을 지움 |
 
-둘 다 `{ "school": "전북대" | "other" | null, "requestedSchool": "카이스트" | null, "fields": ["backend", ...] }`를 돌려줍니다.
+둘 다 `{ "school": "전북대" | "other" | null, "requestedSchool": "카이스트" | null, "fields": ["backend", ...], "grade": "2" | null, "schoolDm": true | false }`를 돌려줍니다.
 
 - `school`: `api/src/schools.py`의 학교 중 하나, 목록에 없으면 `"other"`, 정하지 않았으면 `null`. 그 밖의 값은 `400`.
 - `requestedSchool`: `school`이 `"other"`일 때만 저장하는 학교 이름 (30자까지). 어느 학교 요청이 많은지 보려고 받습니다.
 - `fields`: 관심 분야. 위 Item의 `fields` 값 중 여러 개 (그 밖의 값은 `400`). 웹의 "나를 위한 추천"이 씁니다.
-  **PUT 본문에 `fields`가 없으면 저장된 관심 분야를 그대로 둡니다.**
+- `grade`: 학년. `"1"` `"2"` `"3"` `"4"` `"graduate"`(졸업생·취준생) 중 하나 (그 밖의 값은 `400`). 지우려면 `""`.
+  추천과 내 학교 공지 DM이 학년에 맞는 글을 고를 때 씁니다.
+- `schoolDm`: `true`면 크롤러가 내 학교 새 공지를 키워드와 상관없이 DM으로 보냅니다. 목록에 있는 학교를 정했을 때만 저장되고,
+  디스코드로 로그인한 사용자만 받을 수 있습니다. 학년을 정했으면 대상 학년(Item의 `grades`)이 다른 공지는 빼고 보냅니다.
+- **PUT 본문에 `fields`·`grade`·`schoolDm`이 없으면 저장된 값을 그대로 둡니다.**
 - 디스코드 사용자는 디스코드 ID도 같이 저장해, 크롤러가 학교 공지 DM을 내 학교 글로만 보낼 때 씁니다.
 
 웹은 로그인하지 않아도 이 설정을 브라우저에 저장해 쓰고, 로그인하면 서버 값과 맞춥니다 (서버 값이 있으면 서버 값, 없으면 브라우저 값을 올림).

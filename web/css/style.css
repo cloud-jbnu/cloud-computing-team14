@@ -80,6 +80,9 @@ button, input, select { font: inherit; color: inherit; }
 .theme-btn .sun, :root[data-theme="dark"] .theme-btn .moon { display: none; }
 :root[data-theme="dark"] .theme-btn .sun { display: block; }
 .saved-link:hover { color: var(--ink); background: var(--surface-2); }
+.settings-btn { display: inline-flex; align-items: center; gap: 6px; border: none; background: none; font: inherit; font-size: 14px; font-weight: 500; color: var(--muted); white-space: nowrap; padding: 6px 12px; border-radius: 999px; cursor: pointer; transition: background .15s, color .15s; }
+.settings-btn svg { width: 15px; height: 15px; }
+.settings-btn:hover { color: var(--ink); background: var(--surface-2); }
 .count { font-family: var(--font-mono); font-size: 11.5px; background: var(--accent-soft); color: var(--accent); border-radius: 999px; padding: 1px 7px; }
 
 .tabs { overflow-x: auto; scrollbar-width: none; }
@@ -284,6 +287,9 @@ button, input, select { font: inherit; color: inherit; }
 .auth-submit.secondary[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
 /* 내 설정 창: 학교 + 관심 분야 */
 .settings-label { margin: 18px 0 8px; font-size: 13px; font-weight: 600; color: var(--muted); }
+.settings-toggle { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; cursor: pointer; }
+.settings-toggle input { width: 18px; height: 18px; accent-color: var(--accent); margin: 0; }
+.settings-hint { margin: 6px 0 0; font-size: 13px; color: var(--muted); line-height: 1.5; }
 .settings-label span { margin-left: 4px; font-size: 12px; font-weight: 400; color: var(--faint); }
 .settings-other { margin-top: 10px; }
 .school-note { display: block; margin-top: 2px; font-size: 11.5px; font-weight: 500; color: var(--faint); }
@@ -364,7 +370,8 @@ a.chat-item[href]:hover { border-color: var(--accent); }
   .topbar-inner { flex-wrap: wrap; gap: 10px 12px; }
   .search { order: 3; flex-basis: 100%; max-width: none; }
   .saved-link { padding: 6px 8px; }
-  .saved-text, .user { display: none; }   /* 좁은 화면에서는 한 줄에 들어가게 아이콘만 */
+  .settings-btn { padding: 6px 8px; }
+  .saved-text, .settings-text, .user { display: none; }   /* 좁은 화면에서는 한 줄에 들어가게 아이콘만 */
   .auth-box { margin-left: -4px; }
   .theme-btn { margin-left: -6px; }
   .tabs-inner { gap: 18px; }
