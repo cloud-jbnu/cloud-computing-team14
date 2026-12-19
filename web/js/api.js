@@ -5,11 +5,11 @@
 // 기대하는 응답 형식  GET {API_BASE}/items  →  { "items": [ Item, ... ] }
 // Item = { id, category, subtype, source, title, fields: [], date, deadline?, url, repo? }
 
-const API_BASE = ''; // 예: 'https://xxxx.execute-api.us-east-1.amazonaws.com'
+const API_BASE = 'https://gc3vm7d07e.execute-api.us-east-1.amazonaws.com'; // 예: 'https://xxxx.execute-api.us-east-1.amazonaws.com'
 
 // 로그인 설정 (sam deploy가 끝나면 Outputs에 나오는 값). 비어 있으면 로그인 기능이 꺼집니다.
-const AUTH_BASE = '';      // Outputs의 AuthUrl. 예: 'https://csradar-123456789012.auth.us-east-1.amazoncognito.com'
-const AUTH_CLIENT_ID = ''; // Outputs의 AuthClientId
+const AUTH_BASE = 'https://csradar-628558379892.auth.us-east-1.amazoncognito.com';      // Outputs의 AuthUrl. 예: 'https://csradar-123456789012.auth.us-east-1.amazoncognito.com'
+const AUTH_CLIENT_ID = '4e4ctlo7pq1andc7s0kfbvkigu'; // Outputs의 AuthClientId
 
 // 로그인이 필요한 API 호출: 토큰을 Authorization 헤더에 넣어 보냅니다.
 async function authedFetch(path, options = {}) {
