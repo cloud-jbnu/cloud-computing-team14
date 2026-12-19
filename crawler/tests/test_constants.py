@@ -54,6 +54,21 @@ def test_category_settings_cover_every_category():
     assert set(channels.CATEGORY_CHANNEL) | {"univ"} == set(CATEGORIES)   # 학교 글은 학교 이름 채널로 감
 
 
+def test_subscription_tags_match_bot_and_web():
+    """분야·카테고리 구독("분야:보안"): 봇이 저장하는 값을 크롤러가 알아보고, 이름이 웹 화면과 같은지."""
+    def web_labels(name):
+        block = re.search(rf"window\.{name}\s*=\s*\[(.*?)\];", read("web/js/data.js"), re.S)
+        return re.findall(r"label:\s*'([^']+)'", block[1])
+
+    def bot_list(name):
+        block = re.search(rf"^{name}\s*=\s*\[([^\]]*)\]", read("bot/src/subscriptions.py"), re.M)
+        return re.findall(r'"([^"]+)"', block[1])
+
+    assert list(notify.FIELD_LABEL) == FIELDS
+    assert list(notify.FIELD_LABEL.values()) == web_labels("FIELDS") == bot_list("FIELDS")
+    assert [notify.CATEGORY_LABEL[c] for c in CATEGORIES] == web_labels("CATEGORIES") == bot_list("CATEGORIES")
+
+
 def test_source_tags_map_to_known_fields():
     assert set(dev_event.FIELD_TAGS.values()) <= set(FIELDS)
     assert {field for _, field in jumpit.FIELD_KEYWORDS} <= set(FIELDS)

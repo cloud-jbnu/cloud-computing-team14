@@ -127,11 +127,13 @@ def discord_event(payload, key=SIGNING_KEY, timestamp="1795500000"):
     return {"headers": {"x-signature-ed25519": signature, "x-signature-timestamp": timestamp}, "body": body, "isBase64Encoded": False}
 
 
-def slash(name, user_id, keyword=None):
-    """서버에서 쓴 명령어 (/구독 키워드 등)."""
+def slash(name, user_id, keyword=None, **picks):
+    """서버에서 쓴 명령어 (/구독 키워드 등). picks는 고르는 칸: 분야="분야:보안" """
     data = {"name": name, "type": 1}
     if keyword is not None:
         data["options"] = [{"name": "키워드", "type": 3, "value": keyword}]
+    if picks:
+        data["options"] = data.get("options", []) + [{"name": k, "type": 3, "value": v} for k, v in picks.items()]
     return discord_event({"type": 2, "data": data, "member": {"user": {"id": user_id}}})
 
 
@@ -318,8 +320,8 @@ class Stack:
         res = module.lambda_handler(web_event(method, path, **kwargs), None)
         return res["statusCode"], body_of(res)
 
-    def bot(self, name, user_id, keyword=None):
+    def bot(self, name, user_id, keyword=None, **picks):
         """명령어를 쓰고 답장 글을 돌려줍니다."""
-        res = self.lambdas["interactions"].lambda_handler(slash(name, user_id, keyword), None)
+        res = self.lambdas["interactions"].lambda_handler(slash(name, user_id, keyword, **picks), None)
         assert res["statusCode"] == 200, res
         return body_of(res)["data"]["content"]

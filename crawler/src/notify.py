@@ -5,6 +5,7 @@ crawler가 새로 저장한 글을 받아, 키워드를 구독한 사용자와 �
 
   1. 구독 테이블(SUBSCRIPTIONS_TABLE)을 읽어 키워드 → 사용자 목록을 만듭니다.
   2. 새 글의 제목·출처·구분(subtype)에 키워드가 들어 있으면 (대소문자 무시) 그 사용자에게 보낼 글로 모읍니다.
+     키워드가 "분야:보안", "카테고리:취업·인턴" 모양이면 글자 대신 글의 fields·category로 맞춥니다 (봇 /구독의 분야·카테고리).
   3. 웹에서 "내 학교"를 정한 사용자(PROFILES_TABLE에 discordId가 있는 줄)는 학교 공지 중 내 학교 글만 받습니다.
      학교를 정하지 않은 사용자는 예전처럼 모든 학교 공지를 받습니다.
   4. "내 학교 새 공지 DM 받기"(schoolDm)를 켠 사용자에게는 키워드와 상관없이 내 학교 새 공지를 더합니다.
@@ -39,6 +40,11 @@ DM_MODES = ["instant", "daily", "off"]
 QUEUE_DAYS = 3     # DM 대기함에서 못 보낸 글을 지우는 기간 (DynamoDB TTL)
 QUEUED_FIELDS = ("title", "url", "source", "category", "deadline")  # 대기함에 같이 적어 둘 글 내용 (DM 본문에 쓰는 것만)
 CATEGORY_LABEL = {"univ": "대학 소식", "contest": "공모전·대회", "jobs": "취업·인턴", "tech": "테크 트렌드"}
+FIELD_LABEL = {"backend": "백엔드", "frontend": "프론트엔드", "ai": "AI", "data": "데이터",
+               "cloud": "클라우드", "network": "네트워크", "security": "보안", "mobile": "모바일"}
+# 분야·카테고리 구독: {구독 테이블의 keyword(소문자): (맞출 Item 항목, 값)}. bot/src/subscriptions.py의 TAGS와 같은 모양
+TAGS = {f"분야:{label}".lower(): ("fields", id) for id, label in FIELD_LABEL.items()}
+TAGS.update({f"카테고리:{label}".lower(): ("category", id) for id, label in CATEGORY_LABEL.items()})
 
 
 # ── 구독 읽기 · 매칭 ───────────────────────────────────────────
@@ -130,6 +136,14 @@ def is_recent(item, today=None):
     return (today - posted).days <= MAX_AGE_DAYS
 
 
+def hit(keyword, item, text):
+    """이 글이 구독(소문자 키워드)에 맞는지. text는 글자를 찾을 소문자 문장."""
+    if keyword not in TAGS:
+        return keyword in text
+    key, value = TAGS[keyword]
+    return value in (item.get("fields") or []) if key == "fields" else item.get(key) == value
+
+
 def match(items, subs):
     """{사용자 ID: [(글, [맞은 키워드...]), ...]} — 글 순서는 들어온 순서 그대로."""
     lowered = [(kw, kw.lower(), users) for kw, users in subs.items()]
@@ -138,7 +152,7 @@ def match(items, subs):
         text = f"{item.get('title', '')} {item.get('source', '')} {item.get('subtype', '')}".lower()
         hits = {}  # 사용자 ID → 이 글에서 맞은 키워드
         for kw, kw_lower, users in lowered:
-            if kw_lower in text:
+            if hit(kw_lower, item, text):
                 for user in users:
                     hits.setdefault(user, []).append(kw)
         for user, kws in hits.items():
@@ -160,18 +174,21 @@ def format_message(matches, digest=False):
     digest면 "하루 한 번" 모음 DM 제목을 씁니다.
     """
     by_keyword = sum(1 for _, kws in matches if kws)
+    has_tag = any(kw.lower() in TAGS for _, kws in matches for kw in kws)
+    subs = "구독" if has_tag else "구독 키워드"   # 분야·카테고리 구독이 섞이면 "키워드"라고 하지 않음
     if by_keyword == len(matches):
-        icon, what = "🔔", "구독 키워드에 맞는 새 글"
+        icon, what = "🔔", f"{subs}에 맞는 새 글"
     elif by_keyword == 0:
         icon, what = "🏫", "내 학교 새 공지"
     else:
-        icon, what = "🔔", "구독 키워드·내 학교 새 글"
+        icon, what = "🔔", f"{subs}·내 학교 새 글"
     text = f"📬 하루 모음 · {what} {len(matches)}건" if digest else f"{icon} {what} {len(matches)}건"
     shown = 0
     for item, kws in matches[:MAX_ITEMS_PER_DM]:
         label = CATEGORY_LABEL.get(item.get("category"), "")
         deadline = f" · 마감 {item['deadline']}" if item.get("deadline") else ""
-        why = f"키워드 `{', '.join(kws)}`" if kws else "내 학교 공지"
+        kind = "구독" if any(kw.lower() in TAGS for kw in kws) else "키워드"
+        why = f"{kind} `{', '.join(kws)}`" if kws else "내 학교 공지"
         block = (
             f"\n\n**[{_escape(item['title'])}](<{item['url']}>)**\n"  # <주소>: 미리보기 카드 끄기
             f"{label} · {_escape(item['source'])}{deadline} · {why}"

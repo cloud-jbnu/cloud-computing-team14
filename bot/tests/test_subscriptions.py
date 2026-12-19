@@ -49,6 +49,13 @@ def test_backtick_in_keyword_does_not_break_reply(table):
     assert (ME, "a`b") in table.rows   # 저장은 입력한 그대로
 
 
+def test_typed_tag_is_saved_in_one_form(table):
+    """선택지 대신 키워드 칸에 "분야:ai"라고 적어도 크롤러가 아는 모양으로 저장합니다."""
+    assert "AI 분야의 새 글" in subscriptions.reply(table, "구독", ME, "분야:ai")
+    assert "이미 구독 중" in subscriptions.reply(table, "구독", ME, "분야:AI")
+    assert table.rows == {(ME, "분야:AI")}
+
+
 def test_unknown_command(table):
     assert "모르는 명령어" in subscriptions.reply(table, "삭제", ME, "x")
 

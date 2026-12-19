@@ -6,7 +6,7 @@
   1. 서명 검사   디스코드가 보낸 요청인지 확인합니다 (헤더의 Ed25519 서명 ↔ 앱의 Public Key).
                  틀리면 401. 디스코드는 주소를 등록할 때 일부러 틀린 서명도 보내 보고, 401이 아니면 등록을 거부합니다.
   2. PING        등록 확인용 요청 → PONG
-  3. 명령어      subscriptions.reply()로 처리해 본인에게만 보이는 답장으로 돌려줍니다.
+  3. 명령어      subscriptions.reply_all()로 처리해 본인에게만 보이는 답장으로 돌려줍니다.
   4. 자동 완성   /해지에서 키워드를 입력할 때 내 구독 목록을 선택지로 돌려줍니다.
 
 환경변수: DISCORD_PUBLIC_KEY (개발자 포털 → General Information → Public Key), SUBSCRIPTIONS_TABLE
@@ -88,7 +88,8 @@ def handle(interaction, subs_table):
     if not user_id:
         return _message("사용자를 확인하지 못했어요. 잠시 뒤 다시 해 주세요.")
     try:
-        return _message(subscriptions.reply(subs_table, data.get("name"), user_id, keyword))
+        picks = [(options.get(name) or {}).get("value") for name in subscriptions.OPTIONS]
+        return _message(subscriptions.reply_all(subs_table, data.get("name"), user_id, picks))
     except Exception as e:
         print(f"명령어 처리 실패 ({data.get('name')}): {e}")
         return _message("구독 정보를 처리하지 못했어요. 잠시 뒤 다시 해 주세요.")

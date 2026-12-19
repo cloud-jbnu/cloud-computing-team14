@@ -67,9 +67,11 @@ DynamoDB `SUBSCRIPTIONS_TABLE`에 한 줄이 "사용자 한 명 + 키워드 한 
 | 필드 | 타입 | 설명 |
 |---|---|---|
 | `userId` | string | 디스코드 사용자 ID를 **문자열로** |
-| `keyword` | string | 1~30자. 앞뒤 공백 없이, 사이 공백은 한 칸 |
+| `keyword` | string | 1~30자. 앞뒤 공백 없이, 사이 공백은 한 칸. `분야:보안`, `카테고리:취업·인턴`처럼 정해진 값이면 글자 대신 글의 `fields`·`category`로 맞춤 |
 
 한 사용자당 최대 20개. 이 규칙은 웹(`api/src/me.py`)과 봇(`bot/src/subscriptions.py`)에 따로 적혀 있으니 바꿀 때는 둘 다 고칩니다 (다르면 `tests/integration`이 실패).
+
+분야·카테고리 구독은 봇 `/구독`의 고르는 칸에서 넣습니다. 이름은 웹 화면의 분야·카테고리 이름과 같고, 봇(`bot/src/subscriptions.py`)과 크롤러(`crawler/src/notify.py`의 `FIELD_LABEL`·`CATEGORY_LABEL`)에도 있어 함께 고쳐야 합니다 (다르면 `crawler/tests/test_constants.py`가 실패).
 
 ## /me/subscriptions (로그인 필요)
 
@@ -89,7 +91,7 @@ DynamoDB `SUBSCRIPTIONS_TABLE`에 한 줄이 "사용자 한 명 + 키워드 한 
 
 ## POST /discord/interactions (디스코드 전용)
 
-디스코드가 봇 명령어(`/구독 <키워드>`, `/해지 <키워드>`, `/목록`)를 전달하는 주소입니다 (`bot/src/interactions.py`). 웹은 부르지 않습니다.
+디스코드가 봇 명령어(`/구독`(키워드·분야·카테고리), `/해지`, `/목록`)를 전달하는 주소입니다 (`bot/src/interactions.py`). 웹은 부르지 않습니다.
 
 - 로그인 토큰 대신 요청 헤더의 서명(`X-Signature-Ed25519`, `X-Signature-Timestamp`)을 앱의 Public Key로 검사합니다. 틀리면 `401`.
 - 명령어를 쓴 사람의 디스코드 ID로 위 Subscription 테이블을 읽고 씁니다. `/me/subscriptions`와 같은 목록입니다.

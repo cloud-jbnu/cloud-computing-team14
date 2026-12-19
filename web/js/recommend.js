@@ -4,6 +4,7 @@
 //
 //   관심 분야와 글의 분야 태그가 겹침     분야 하나당 +3
 //   구독 키워드가 제목·출처·구분·요약에 있음  +4 (키워드가 여러 개 맞아도 한 번)
+//   디스코드에서 "분야:보안"처럼 분야를 구독했으면 그 분야를 관심 분야로 고른 것과 같게 봅니다 ("카테고리:…" 구독은 추천에 안 씀)
 //   북마크한 글 2개 이상에 나온 분야·종류와 겹침  최대 +2
 //   내 학교 공지                          +2
 //   학년에 맞는 글 (GRADE_POINTS)           -3 ~ +3  예: 1학년에게 신입 채용 -3, 공모전 +2
@@ -43,6 +44,19 @@
   const LIKE_MIN = 2;   // 북마크한 글 중 이만큼 이상에 나온 분야·종류를 "좋아하는 것"으로 봄
   const FIELD_IDS = () => (window.FIELDS || []).map((f) => f.id);
   const fieldLabel = (id) => ((window.FIELDS || []).find((f) => f.id === id) || { label: id }).label;
+
+  // 봇 /구독의 분야·카테고리 구독은 "분야:보안", "카테고리:취업·인턴" 키워드로 저장됩니다 (bot/src/subscriptions.py).
+  // { fields: 구독한 분야 id 배열, words: 글자로 찾을 나머지 키워드 배열 }
+  function splitSubs(keywords) {
+    const list = keywords.map((k) => String(k).trim()).filter(Boolean);
+    const has = (tag) => list.some((k) => k.toLowerCase() === tag.toLowerCase());
+    const tags = [...(window.FIELDS || []).map((f) => `분야:${f.label}`), ...(window.CATEGORIES || []).map((c) => `카테고리:${c.label}`)]
+      .map((t) => t.toLowerCase());
+    return {
+      fields: (window.FIELDS || []).filter((f) => has(`분야:${f.label}`)).map((f) => f.id),
+      words: list.filter((k) => !tags.includes(k.toLowerCase())),
+    };
+  }
 
   const DAY = 86400000;
   const toDate = (s) => { const [y, m, d] = String(s).split('-').map(Number); return new Date(y, m - 1, d); };
@@ -111,9 +125,10 @@
   //   items: 모든 글, fields: 관심 분야 id 배열, keywords: 구독 키워드 배열,
   //   bookmarks: 북마크한 글 id Set, school: 학교 이름 | 'other' | '', grade: 학년 id | '', region: 시·도 | '', today: Date
   function context({ items = [], fields = [], keywords = [], bookmarks = new Set(), school = '', grade = '', region = '', today = new Date() }) {
+    const subs = splitSubs(keywords);
     return {
-      fields: new Set(fields),
-      keywords: keywords.map((k) => String(k).trim()).filter(Boolean),
+      fields: new Set([...fields, ...subs.fields]),
+      keywords: subs.words,
       bookmarks,
       likes: likesOf(items, bookmarks),
       school,

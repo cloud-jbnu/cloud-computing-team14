@@ -23,20 +23,25 @@ tree = app_commands.CommandTree(client)
 table = boto3.resource("dynamodb").Table(os.environ["SUBSCRIPTIONS_TABLE"])
 
 
-async def answer(interaction, command, keyword=None):
+def choices(prefix, names):
+    return [app_commands.Choice(name=name, value=f"{prefix}:{name}") for name in names]
+
+
+async def answer(interaction, command, *picks):
     user_id = str(interaction.user.id)
     try:
         # boto3는 응답을 기다리는 동안 멈추므로 다른 스레드에서 돌려 봇이 멎지 않게 합니다.
-        text = await asyncio.to_thread(subscriptions.reply, table, command, user_id, keyword)
+        text = await asyncio.to_thread(subscriptions.reply_all, table, command, user_id, picks)
     except Exception as e:
         print(f"명령어 처리 실패 ({command}): {e}")
         text = "구독 정보를 처리하지 못했어요. 잠시 뒤 다시 해 주세요."
     await interaction.response.send_message(text, ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
 
 
-@tree.command(name="구독", description="키워드를 구독합니다")
-async def subscribe(interaction: discord.Interaction, 키워드: str):
-    await answer(interaction, "구독", 키워드)
+@tree.command(name="구독", description="키워드·분야·카테고리를 구독합니다")
+@app_commands.choices(분야=choices("분야", subscriptions.FIELDS), 카테고리=choices("카테고리", subscriptions.CATEGORIES))
+async def subscribe(interaction: discord.Interaction, 키워드: str | None = None, 분야: str | None = None, 카테고리: str | None = None):
+    await answer(interaction, "구독", 키워드, 분야, 카테고리)
 
 
 @tree.command(name="해지", description="키워드 구독을 해지합니다")
