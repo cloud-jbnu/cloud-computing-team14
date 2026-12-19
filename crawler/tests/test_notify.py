@@ -60,6 +60,26 @@ def test_user_left_with_nothing_is_dropped():
     assert notify.only_my_school(targets, {"a": "부산대"}) == {}
 
 
+def test_field_and_category_subscriptions():
+    ctf = {**item("devevent-9", "contest", "CTF", "화이트햇 예선 접수"), "fields": ["security"]}
+    job = {**item("jumpit-9", "jobs", "신입", "보안 분야:보안 담당자"), "fields": ["backend"]}   # 글자만 있고 분야 태그는 다름
+    notice = item("jbnu-9", "univ", "전북대", "수강신청 안내")                                  # fields가 없는 글
+    items = [ctf, job, notice]
+    subs = {"분야:보안": {"a"}, "분야:ai": {"b"}, "카테고리:취업·인턴": {"c"}, "카테고리:대학 소식": {"a", "d"}, "보안": {"c"}}
+    got = {user: [(it["id"], kws) for it, kws in matches] for user, matches in notify.match(items, subs).items()}
+    assert got == {
+        "a": [("devevent-9", ["분야:보안"]), ("jbnu-9", ["카테고리:대학 소식"])],
+        "c": [("jumpit-9", ["보안", "카테고리:취업·인턴"])],
+        "d": [("jbnu-9", ["카테고리:대학 소식"])],
+    }
+    # 대학 소식을 구독해도 내 학교를 정했으면 내 학교 글만
+    assert notify.only_my_school(notify.match([notice], subs), {"a": "경북대", "d": "전북대"}).keys() == {"d"}
+
+    text = notify.format_message([(ctf, ["분야:보안"]), (job, ["보안"])])
+    assert text.startswith("🔔 구독에 맞는 새 글 2건")
+    assert "구독 `분야:보안`" in text and "키워드 `보안`" in text
+
+
 def test_load_profiles_reads_discord_users_only():
     table = FakeTable([
         {"discordId": "1", "school": "전북대", "schoolDm": True, "grade": "1"},

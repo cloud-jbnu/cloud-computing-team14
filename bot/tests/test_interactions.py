@@ -25,11 +25,13 @@ def signed_event(payload, key=KEY, timestamp="1700000000", base64_body=False, ta
     }
 
 
-def command(name, keyword=None, user_id=ME, in_guild=True, kind=interactions.COMMAND, focused=False):
+def command(name, keyword=None, user_id=ME, in_guild=True, kind=interactions.COMMAND, focused=False, **picks):
     user = {"id": user_id, "username": "tester"}
     data = {"name": name, "type": 1}
     if keyword is not None:
         data["options"] = [{"name": "키워드", "type": 3, "value": keyword, **({"focused": True} if focused else {})}]
+    if picks:   # 분야="분야:보안"처럼 고르는 칸
+        data["options"] = data.get("options", []) + [{"name": k, "type": 3, "value": v} for k, v in picks.items()]
     return {"type": kind, "data": data, **({"member": {"user": user}} if in_guild else {"user": user})}
 
 
@@ -106,6 +108,26 @@ def test_commands_roundtrip(call, table):
     assert table.rows == {(ME, "CTF")}
 
 
+def test_subscribe_by_field_and_category(call, table):
+    content = call(signed_event(command("구독", 분야="분야:보안")))[1]["data"]["content"]
+    assert "보안 분야의 새 글이 올라오면" in content and table.rows == {(ME, "분야:보안")}
+
+    # 여러 칸을 같이 고르면 각각 구독하고 한 줄씩 답함
+    content = call(signed_event(command("구독", "해커톤", 분야="분야:보안", 카테고리="카테고리:취업·인턴")))[1]["data"]["content"]
+    lines = content.split("\n")
+    assert len(lines) == 3
+    assert "`해커톤` 구독을 시작" in lines[0] and "이미 구독 중" in lines[1] and "취업·인턴에 새 글이" in lines[2]
+    assert table.rows == {(ME, "해커톤"), (ME, "분야:보안"), (ME, "카테고리:취업·인턴")}
+
+    assert "골라 주세요" in call(signed_event(command("구독")))[1]["data"]["content"]   # 아무것도 안 고름
+
+    # 해지할 때 "보안"만 쳐도 분야 구독이 선택지로 뜸
+    choices = call(signed_event(command("해지", "보안", kind=interactions.AUTOCOMPLETE, focused=True)))[1]["data"]["choices"]
+    assert choices == [{"name": "분야:보안", "value": "분야:보안"}]
+    assert "해지했어요" in call(signed_event(command("해지", "분야:보안")))[1]["data"]["content"]
+    assert (ME, "분야:보안") not in table.rows
+
+
 def test_autocomplete_lists_my_keywords(call, table):
     table.rows = {(ME, "해커톤"), (ME, "장학금"), ("999", "남의 것")}
     status, res = call(signed_event(command("해지", "해", kind=interactions.AUTOCOMPLETE, focused=True)))
@@ -129,9 +151,15 @@ def test_missing_user(call):
 # ── 명령어 등록 ────────────────────────────────────────────────
 def test_registered_commands_match_handler():
     assert [c["name"] for c in register.COMMANDS] == ["구독", "해지", "목록"]
-    for cmd in register.COMMANDS[:2]:
-        option = cmd["options"][0]
-        assert option["name"] == "키워드" and option["required"] and option["max_length"] == interactions.subscriptions.MAX_LENGTH
+    subs = interactions.subscriptions
+    subscribe, unsubscribe = register.COMMANDS[0]["options"], register.COMMANDS[1]["options"]
+    assert tuple(o["name"] for o in subscribe) == subs.OPTIONS and not any(o["required"] for o in subscribe)
+    assert [o["name"] for o in unsubscribe] == ["키워드"] and unsubscribe[0]["required"]
+    assert subscribe[0]["max_length"] == unsubscribe[0]["max_length"] == subs.MAX_LENGTH
+    values = [c["value"] for o in subscribe for c in o.get("choices", [])]
+    assert values == list(subs.TAGS)                                  # 고른 값이 그대로 저장되는 값
+    assert all(subs.clean_keyword(v) == v for v in values)            # 키워드 규칙(1~30자)도 지킴
+    assert all(len(o.get("choices", [])) <= 25 for o in subscribe)    # 디스코드 한도
     for cmd in register.COMMANDS:   # 디스코드 한도: 설명 100자
         assert len(cmd["description"]) <= 100 and all(len(o["description"]) <= 100 for o in cmd.get("options", []))
 

@@ -230,6 +230,30 @@ def test_bot_and_web_share_the_same_rules(stack):
     assert "하나 더" not in stack.bot("목록", MINSU)
 
 
+def test_subscribe_by_field_and_category(stack, monkeypatch):
+    """/구독에서 고른 분야·카테고리 → 구독 테이블 → 글자가 아니라 분야 태그·카테고리로 맞춘 DM."""
+    handler, discord = stack.lambdas["handler"], stack.discord
+    site = Site(item("devevent-1", "contest", "해커톤", "가을 해커톤"), item("jumpit-1", "jobs", "인턴", "웹 개발자"))
+    monkeypatch.setattr(handler, "SOURCES", [site])
+    stack.crawl()                                                     # 첫 실행: 저장만
+
+    stack.bot("구독", MINSU, 분야="분야:AI")                            # 가짜 Gemini는 모든 글에 ai 태그를 붙임
+    stack.bot("구독", JIWOO, 분야="분야:보안", 카테고리="카테고리:취업·인턴")
+    status, res = stack.web("GET", "/me/subscriptions", discord_user=JIWOO)
+    assert res["keywords"] == ["분야:보안", "카테고리:취업·인턴"]          # 웹 목록에도 보임
+
+    site.posts += [item("devevent-2", "contest", "공모전", "앱 공모전"), item("jumpit-2", "jobs", "인턴", "서버 개발자")]
+    assert stack.crawl()["notify"]["sent"] == 2
+    sent = {user: message["content"] for user, message in discord.dms}
+    assert "앱 공모전" in sent[MINSU] and "서버 개발자" in sent[MINSU]
+    assert "서버 개발자" in sent[JIWOO] and "앱 공모전" not in sent[JIWOO]
+
+    # 웹에서 지우면 다음 글부터 안 옴
+    stack.web("DELETE", "/me/subscriptions", discord_user=JIWOO, query={"keyword": "카테고리:취업·인턴"})
+    assert stack.bot("목록", JIWOO) == "구독 중인 키워드 1개: `분야:보안`"
+    assert discord.violations == []
+
+
 def test_template_matches_code():
     """template.yaml의 Lambda마다 CodeUri·Handler가 실제 파일·함수를 가리키고, 묶음에 넣을 패키지 목록이 있다."""
     template = harness.load_template()

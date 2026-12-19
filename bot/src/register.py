@@ -10,19 +10,33 @@ import json
 import os
 import sys
 
+from subscriptions import CATEGORIES, FIELDS, MAX_LENGTH
+
 API = "https://discord.com/api/v10"
 STRING = 3  # 옵션 종류: 문자열
 
+
+def _choices(prefix, names):
+    """고르는 칸의 선택지. 화면에는 이름만, 값은 구독 테이블에 저장할 모양("분야:보안")."""
+    return [{"name": name, "value": f"{prefix}:{name}"} for name in names]
+
+
 COMMANDS = [
     {
-        "name": "구독", "description": "키워드를 구독합니다. 제목·출처에 키워드가 들어간 새 글을 DM으로 받아요",
-        "options": [{"type": STRING, "name": "키워드", "description": "예: 해커톤, 장학금, 인턴 (1~30자)",
-                     "required": True, "max_length": 30}],
+        "name": "구독", "description": "키워드·분야·카테고리를 구독합니다. 맞는 새 글이 올라오면 DM으로 받아요",
+        "options": [
+            {"type": STRING, "name": "키워드", "description": "제목·출처에 이 글자가 들어간 글. 예: 해커톤, 장학금, 인턴 (1~30자)",
+             "required": False, "max_length": MAX_LENGTH},
+            {"type": STRING, "name": "분야", "description": "이 분야로 분류된 글. 다른 칸과 같이 고르면 각각 따로 구독해요",
+             "required": False, "choices": _choices("분야", FIELDS)},
+            {"type": STRING, "name": "카테고리", "description": "이 카테고리의 글 전부. 다른 칸과 같이 고르면 각각 따로 구독해요",
+             "required": False, "choices": _choices("카테고리", CATEGORIES)},
+        ],
     },
     {
-        "name": "해지", "description": "키워드 구독을 해지합니다",
-        "options": [{"type": STRING, "name": "키워드", "description": "해지할 키워드",
-                     "required": True, "max_length": 30, "autocomplete": True}],
+        "name": "해지", "description": "키워드·분야·카테고리 구독을 해지합니다",
+        "options": [{"type": STRING, "name": "키워드", "description": "해지할 구독 (내 구독 목록에서 고르기)",
+                     "required": True, "max_length": MAX_LENGTH, "autocomplete": True}],
     },
     {"name": "목록", "description": "내 구독 목록을 봅니다"},
 ]
