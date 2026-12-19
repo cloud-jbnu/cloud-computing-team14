@@ -53,7 +53,7 @@ jobs:
         working-directory: ${{ matrix.dir }}
 
   web:
-    name: web (JS 문법 검사)
+    name: web (JS 문법 검사·테스트)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -62,3 +62,4 @@ jobs:
         with:
           node-version: "22"
       - run: for f in web/js/*.js; do node --check "$f" || exit 1; done
+      - run: node --test tests/web/*.test.js
