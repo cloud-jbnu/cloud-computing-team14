@@ -896,6 +896,7 @@
       if (!state.user && !MySchool.get().asked) openSchool();
     });
   renderSchoolLine();
+  $('sampleNote').hidden = !Api.usingSample;
   Api.listItems()
     .then((items) => { state.items = items; render(); })
     .catch((err) => {
