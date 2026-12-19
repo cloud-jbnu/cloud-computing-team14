@@ -429,10 +429,14 @@
   function toggleBookmark(id) {
     const adding = !state.bookmarks.has(id);
     state.bookmarks = Bookmarks.toggle(id);
+    BookmarkSync.note(id, adding); // 서버에 올릴 때까지 적어 둠. 아직 맞추는 중이면 sync()가 이어서 올림
     renderTabs(); renderRecommendations();
     if (!state.bookmarksSynced || !state.user) return;
-    (adding ? BookmarkSync.add([id]) : BookmarkSync.remove(id))
-      .catch(() => { state.schoolMsg = '북마크를 서버에 저장하지 못했어요. 이 브라우저에는 저장됐어요.'; renderSchoolLine(); });
+    BookmarkSync.push()
+      .catch(() => {
+        if (!state.user) return; // 그 사이 로그아웃함
+        state.schoolMsg = '북마크를 서버에 저장하지 못했어요. 이 브라우저에는 저장됐고, 다음에 다시 올릴게요.'; renderSchoolLine();
+      });
   }
 
   // ── 내 학교

@@ -21,7 +21,7 @@
 ## 자동 테스트 (CI)
 
 PR을 올리거나 `main`에 합쳐질 때마다 GitHub Actions가 [`.github/workflows/test.yml`](.github/workflows/test.yml)을 돌립니다.
-crawler · api · bot · 통합 테스트(`tests/integration`)를 폴더별로 `pytest`하고, `web/js/*.js`의 문법을 검사합니다.
+crawler · api · bot · 통합 테스트(`tests/integration`)를 폴더별로 `pytest`하고, `web/js/*.js`의 문법 검사와 웹 테스트(`tests/web`)를 합니다.
 네트워크와 AWS 계정 없이 돌아서 비밀 값은 필요 없습니다.
 
 빨간 X가 뜨면 PR 아래 **Details**에서 실패한 테스트를 보고 고친 뒤 다시 push 하면 됩니다. 올리기 전에 내 컴퓨터에서 먼저 돌려 볼 수도 있습니다.
@@ -29,6 +29,7 @@ crawler · api · bot · 통합 테스트(`tests/integration`)를 폴더별로 `
 ```bash
 cd crawler && pytest          # api, bot도 같은 방법
 pytest tests/integration      # 저장소 맨 위에서
+node --test tests/web/*.test.js   # 웹 테스트 (저장소 맨 위에서)
 ```
 
 ## 브랜치 이름
